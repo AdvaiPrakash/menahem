@@ -29,7 +29,7 @@ class PaymentSettingController extends Controller
             'seller_state_code' => Setting::get('seller_state_code', '32'),
             'seller_phone' => Setting::get('seller_phone', '+91 8129 4620 45'),
             'seller_email' => Setting::get('seller_email', 'info@menahem.co.in'),
-            'order_notification_emails' => Setting::get('order_notification_emails', 'info@menahem.co'),
+            'order_notification_emails' => Setting::get('order_notification_emails', 'info@menahem.co.in'),
         ];
 
         return view('admin.settings.payment', [

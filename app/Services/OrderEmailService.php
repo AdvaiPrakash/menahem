@@ -17,17 +17,20 @@ class OrderEmailService
     public function __construct(protected InquiryReplyService $inquiryReplyService) {}
 
     /**
-     * Send a single New Order Placed email to info@menahem.co when a website order is created.
+     * Send a single New Order Placed email to configured admin recipients (default: info@menahem.co.in) when a website order is created.
      */
     public function sendNewOrderAdminNotification(Order $order): void
     {
+        $cacheKey = "order_new_email_sent:{$order->id}";
+
         // Idempotency guard: prevent duplicate New Order emails for the same order
-        if (! Cache::add("order_new_email_sent:{$order->id}", true, now()->addHours(12))) {
+        if (! Cache::add($cacheKey, true, now()->addHours(12))) {
             return;
         }
 
         $order->loadMissing('items');
-        $rawRecipients = (string) (Setting::get('order_notification_emails') ?: 'info@menahem.co');
+        $defaultRecipient = (string) config('mail.enquiry_from.address', 'info@menahem.co.in');
+        $rawRecipients = (string) (Setting::get('order_notification_emails') ?: $defaultRecipient);
         $recipients = collect(preg_split('/[\s,;]+/', $rawRecipients) ?: [])
             ->map(static fn (string $email): string => strtolower(trim($email)))
             ->filter(static fn (string $email): bool => $email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL) !== false)
@@ -35,11 +38,12 @@ class OrderEmailService
             ->values();
 
         if ($recipients->isEmpty()) {
-            $recipients = collect(['info@menahem.co']);
+            $recipients = collect([$defaultRecipient]);
         }
 
         $fromAddress = (string) config('mail.enquiry_from.address', 'info@menahem.co.in');
         $businessName = (string) (Setting::get('seller_name') ?: 'MENAHEM');
+        $sentCount = 0;
 
         foreach ($recipients as $recipient) {
             try {
@@ -50,6 +54,7 @@ class OrderEmailService
                 );
 
                 $this->dispatchMailable($recipient, $businessName, $mailable);
+                $sentCount++;
             } catch (\Throwable $e) {
                 Log::warning('New order admin email notification failed', [
                     'order_id' => $order->id,
@@ -58,6 +63,10 @@ class OrderEmailService
                     'error' => $e->getMessage(),
                 ]);
             }
+        }
+
+        if ($sentCount === 0) {
+            Cache::forget($cacheKey);
         }
     }
 

@@ -47,7 +47,7 @@ class OrderController extends Controller
     public function updateStatus(Request $request, Order $order): RedirectResponse
     {
         $validated = $request->validate([
-            'order_status' => ['required', 'string', 'in:processing,confirmed,shipped,delivered,cancelled'],
+            'order_status' => ['required', 'string', 'in:placed,processing,confirmed,shipped,delivered,cancelled'],
             'payment_status' => ['required', 'string', 'in:paid,pending,failed,refunded'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ]);

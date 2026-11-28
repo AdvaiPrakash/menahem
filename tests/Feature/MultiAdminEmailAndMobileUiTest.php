@@ -162,4 +162,89 @@ class MultiAdminEmailAndMobileUiTest extends TestCase
         $wishlist->assertSee('overflow-x-hidden', false);
         $wishlist->assertSee('pt-24 sm:pt-28', false);
     }
+
+    public function test_pay_now_verify_payment_sends_customer_confirmation_with_pdf_and_status_updates_send_emails(): void
+    {
+        Storage::fake('public');
+
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+
+        $product = Product::create([
+            'name' => 'Malabar Cotton Throw',
+            'slug' => 'malabar-cotton-throw',
+            'sku' => 'MNH-THROW-01',
+            'hsn_code' => '6304',
+            'category' => 'Throws',
+            'category_slug' => 'throws',
+            'price' => '₹900',
+            'numeric_price' => 900,
+            'gst_rate' => 5.00,
+            'stock_quantity' => 10,
+            'in_stock' => true,
+        ]);
+
+        // Use Laravel's array mailer (configured in phpunit.xml) to inspect both Mailable and Mail::send() messages
+        $transport = app('mailer')->getSymfonyTransport();
+        $transport->flush();
+
+        $createRes = $this->postJson(route('checkout.create-order'), [
+            'items' => [
+                ['id' => $product->id, 'name' => $product->name, 'price' => 900, 'quantity' => 1],
+            ],
+            'customer_name' => 'Ananya Krishnan',
+            'customer_email' => 'ananya@example.com',
+            'customer_phone' => '+919847055667',
+            'shipping_address_line1' => '18 Panampilly Nagar',
+            'shipping_city' => 'Kochi',
+            'shipping_state' => 'Kerala',
+            'shipping_pin_code' => '682036',
+        ])->assertOk();
+
+        $orderNumber = (string) $createRes->json('order_number');
+        $razorpayOrderId = (string) $createRes->json('razorpay_order_id');
+        $order = Order::where('order_number', $orderNumber)->firstOrFail();
+
+        // 1. Admin notification sent to info@menahem.co.in
+        $sentAfterCreate = $transport->messages();
+        $this->assertCount(1, $sentAfterCreate);
+        $adminEmail = $sentAfterCreate[0]->getOriginalMessage();
+        $this->assertSame('info@menahem.co.in', $adminEmail->getTo()[0]->getAddress());
+
+        $transport->flush();
+
+        // 2. Customer completes simulated payment -> confirmation + PDF invoice email sent
+        $this->postJson(route('checkout.verify-payment'), [
+            'order_number' => $orderNumber,
+            'razorpay_order_id' => $razorpayOrderId,
+            'razorpay_payment_id' => 'pay_sim_test123',
+            'razorpay_signature' => 'simulated_valid_signature',
+        ])->assertOk()->assertJson(['success' => true]);
+
+        $sentAfterVerify = $transport->messages();
+        $this->assertCount(1, $sentAfterVerify);
+        $customerEmail = $sentAfterVerify[0]->getOriginalMessage();
+        $this->assertSame('ananya@example.com', $customerEmail->getTo()[0]->getAddress());
+        $this->assertSame('info@menahem.co.in', $customerEmail->getFrom()[0]->getAddress());
+        $this->assertStringContainsString('Order Confirmed & Tax Invoice', (string) $customerEmail->getSubject());
+        $attachments = $customerEmail->getAttachments();
+        $this->assertCount(1, $attachments);
+        $this->assertStringEndsWith('.pdf', (string) $attachments[0]->getFilename());
+
+        // 3. Admin updates order status through lifecycle -> customer receives email for each transition
+        foreach (['processing', 'shipped', 'delivered'] as $nextStatus) {
+            $transport->flush();
+
+            $this->actingAs($admin)->patch(route('admin.orders.status', $order), [
+                'order_status' => $nextStatus,
+                'payment_status' => 'paid',
+                'notes' => "Updated to {$nextStatus}",
+            ])->assertRedirect();
+
+            $sentStatus = $transport->messages();
+            $this->assertCount(1, $sentStatus, "Expected status update email for {$nextStatus}");
+            $statusMessage = $sentStatus[0]->getOriginalMessage();
+            $this->assertSame('ananya@example.com', $statusMessage->getTo()[0]->getAddress());
+            $this->assertStringContainsString(ucfirst($nextStatus), (string) $statusMessage->getSubject());
+        }
+    }
 }

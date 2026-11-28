@@ -133,6 +133,7 @@
                         Order Fulfillment Status
                     </label>
                     <select name="order_status" class="w-full px-3.5 py-2.5 rounded-none border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900 bg-white">
+                        <option value="placed" {{ $order->order_status === 'placed' ? 'selected' : '' }}>Placed</option>
                         <option value="processing" {{ $order->order_status === 'processing' ? 'selected' : '' }}>Processing</option>
                         <option value="confirmed" {{ $order->order_status === 'confirmed' ? 'selected' : '' }}>Confirmed</option>
                         <option value="shipped" {{ $order->order_status === 'shipped' ? 'selected' : '' }}>Shipped</option>

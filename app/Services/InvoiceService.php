@@ -76,10 +76,12 @@ class InvoiceService
         ]);
 
         // Generate and save PDF
+        $pdfOutput = null;
         try {
             $pdf = $this->renderPdf($invoice);
+            $pdfOutput = $pdf->output();
             $fileName = "invoices/{$invoiceNumber}.pdf";
-            Storage::disk('public')->put($fileName, $pdf->output());
+            Storage::disk('public')->put($fileName, $pdfOutput);
             $invoice->update(['pdf_path' => $fileName]);
         } catch (\Throwable $e) {
             Log::error('Invoice PDF generation failed: '.$e->getMessage());
@@ -87,7 +89,7 @@ class InvoiceService
 
         // Email invoice to customer
         $order->setRelation('invoice', $invoice);
-        $this->emailInvoice($invoice);
+        $this->emailInvoice($invoice, $pdfOutput);
 
         return $invoice;
     }
@@ -108,9 +110,11 @@ class InvoiceService
     /**
      * Send email notification with invoice details and PDF attachment to customer.
      */
-    protected function emailInvoice(Invoice $invoice): void
+    protected function emailInvoice(Invoice $invoice, ?string $pdfBytes = null): void
     {
         try {
+            $invoice->loadMissing('order');
+
             $customerEmail = trim((string) ($invoice->customer_email ?? ''));
             if (
                 $customerEmail === ''
@@ -121,18 +125,30 @@ class InvoiceService
                 return;
             }
 
+            $fromAddress = (string) config('mail.enquiry_from.address', 'info@menahem.co.in');
+            $businessName = (string) (Setting::get('seller_name') ?: 'MENAHEM');
+
             $downloadUrl = route('invoices.download.token', ['token' => $invoice->pdf_token]);
             $pdfFullPath = $invoice->pdf_path && Storage::disk('public')->exists($invoice->pdf_path)
                 ? Storage::disk('public')->path($invoice->pdf_path)
                 : null;
 
-            $sendCallback = function ($message) use ($invoice, $customerEmail, $pdfFullPath): void {
-                $message->to($customerEmail, $invoice->customer_name)
-                    ->subject("Tax Invoice #{$invoice->invoice_number} for Order #{$invoice->order->order_number} - MENAHEM");
+            $pdfData = (! $pdfFullPath || ! is_file($pdfFullPath))
+                ? ($pdfBytes ?? $this->renderPdf($invoice)->output())
+                : null;
+
+            $sendCallback = function ($message) use ($invoice, $customerEmail, $fromAddress, $businessName, $pdfFullPath, $pdfData): void {
+                $message->from($fromAddress, $businessName)
+                    ->to($customerEmail, $invoice->customer_name)
+                    ->subject("Order Confirmed & Tax Invoice #{$invoice->invoice_number} for Order #{$invoice->order->order_number} - MENAHEM");
 
                 if ($pdfFullPath && is_file($pdfFullPath)) {
                     $message->attach($pdfFullPath, [
                         'as' => "{$invoice->invoice_number}.pdf",
+                        'mime' => 'application/pdf',
+                    ]);
+                } elseif (is_string($pdfData) && $pdfData !== '') {
+                    $message->attachData($pdfData, "{$invoice->invoice_number}.pdf", [
                         'mime' => 'application/pdf',
                     ]);
                 }
@@ -152,10 +168,20 @@ class InvoiceService
             if (Mail::getFacadeRoot() instanceof MailFake || (app()->runningUnitTests() && config('mail.default') === 'array')) {
                 Mail::send('emails.invoice', $viewData, $sendCallback);
             } else {
+                $health = app(InquiryReplyService::class)->getSmtpHealth();
+                if (! $health['ready']) {
+                    throw new \RuntimeException(implode(' ', $health['issues']));
+                }
+
                 Mail::mailer('smtp')->send('emails.invoice', $viewData, $sendCallback);
             }
         } catch (\Throwable $e) {
-            Log::info('Invoice email sending skipped or logged: '.$e->getMessage());
+            Log::warning('Invoice email sending failed', [
+                'invoice_id' => $invoice->id,
+                'order_id' => $invoice->order_id,
+                'customer_email' => $invoice->customer_email,
+                'error' => $e->getMessage(),
+            ]);
         }
     }
 }

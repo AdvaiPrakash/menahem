@@ -57,7 +57,7 @@ class OrderEmailAndInvoiceAlterationTest extends TestCase
         $order = Order::where('order_number', $orderNumber)->firstOrFail();
 
         Mail::assertSent(NewOrderNotificationMail::class, function (NewOrderNotificationMail $mail) use ($order): bool {
-            return $mail->hasTo('info@menahem.co') && $mail->order->id === $order->id;
+            return $mail->hasTo('info@menahem.co.in') && $mail->order->id === $order->id;
         });
         Mail::assertSentCount(1);
 
