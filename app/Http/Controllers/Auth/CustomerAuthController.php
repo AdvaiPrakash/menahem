@@ -396,7 +396,7 @@ class CustomerAuthController extends Controller
         $requestedRedirect = $this->sanitizeRedirectTarget((string) $request->query('redirect', ''), $request);
         $refererTarget = $this->sanitizeRedirectTarget((string) $request->headers->get('referer', ''), $request);
 
-        $targetRedirect = route('account.orders');
+        $targetRedirect = route('home');
         $intendedUrl = (string) $request->session()->get('url.intended', '');
         $intendedPath = (string) parse_url($intendedUrl, PHP_URL_PATH);
 
@@ -406,9 +406,18 @@ class CustomerAuthController extends Controller
             $targetRedirect = $refererTarget;
         } elseif (str_starts_with($intendedPath, '/account')) {
             $targetRedirect = $intendedUrl;
-        } elseif (str_starts_with($intendedPath, '/checkout')) {
-            // Clear stale checkout intended URL when login was started from navbar/login page
-            $request->session()->forget('url.intended');
+        } elseif ($source === 'navbar' || $source === 'modal') {
+            if (str_starts_with($intendedPath, '/checkout')) {
+                $request->session()->forget('url.intended');
+            }
+            $targetRedirect = $requestedRedirect ?: ($refererTarget ?: route('home'));
+        } elseif ($source === 'login') {
+            if (str_starts_with($intendedPath, '/checkout')) {
+                $request->session()->forget('url.intended');
+            }
+            $targetRedirect = route('account.orders');
+        } elseif ($refererTarget) {
+            $targetRedirect = $refererTarget;
         }
 
         session(['google_oauth_redirect' => $targetRedirect]);

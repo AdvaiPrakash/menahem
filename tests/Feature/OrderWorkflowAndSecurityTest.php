@@ -822,15 +822,15 @@ class OrderWorkflowAndSecurityTest extends TestCase
             ], 200),
         ]);
 
-        // 1. Mobile/desktop navbar Google login with stale checkout intended URL must NOT redirect to /checkout
+        // 1. Mobile/desktop navbar Google login from storefront with stale checkout intended URL returns to storefront page (not /checkout or /account/orders)
         $this->withSession(['url.intended' => route('checkout.index')])
             ->withHeader('User-Agent', 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148')
-            ->get(route('auth.google', ['source' => 'navbar']))
+            ->get(route('auth.google', ['source' => 'navbar', 'redirect' => '/products/1']))
             ->assertRedirect();
 
         $state = session('google_oauth_state');
         $callbackRes = $this->get(route('auth.google.callback', ['code' => 'auth-code-1', 'state' => $state]));
-        $callbackRes->assertRedirect(route('account.orders'));
+        $callbackRes->assertRedirect('/products/1');
 
         $this->assertAuthenticated('web');
         $createdUser = User::where('email', 'mobileuser@example.com')->firstOrFail();
