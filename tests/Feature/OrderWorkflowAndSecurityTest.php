@@ -11,6 +11,7 @@ use App\Models\Product;
 use App\Models\Setting;
 use App\Models\StockMovement;
 use App\Models\User;
+use App\Providers\AppServiceProvider;
 use App\Services\InvoiceService;
 use App\Services\RazorpayService;
 use App\Services\StockService;
@@ -774,5 +775,16 @@ class OrderWorkflowAndSecurityTest extends TestCase
         $this->assertFalse(auth()->guard('web')->check());
         $this->assertTrue(auth()->guard('admin')->check());
         $this->get(route('admin.dashboard'))->assertOk();
+    }
+
+    public function test_admin_guard_still_works_when_config_cache_lacks_admin_guard(): void
+    {
+        config(['auth.guards.admin' => null]);
+
+        // Re-run boot fallback as happens on request boot with stale config cache
+        app(AppServiceProvider::class, ['app' => app()])->boot();
+
+        $this->assertNotNull(config('auth.guards.admin'));
+        $this->get(route('admin.login'))->assertOk();
     }
 }

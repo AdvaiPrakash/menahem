@@ -24,6 +24,15 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        if (config('auth.guards.admin') === null) {
+            config([
+                'auth.guards.admin' => [
+                    'driver' => 'session',
+                    'provider' => 'users',
+                ],
+            ]);
+        }
+
         if ($this->app->environment('production') || request()->header('x-forwarded-proto') === 'https') {
             URL::forceScheme('https');
         }
