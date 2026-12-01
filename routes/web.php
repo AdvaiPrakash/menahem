@@ -93,6 +93,9 @@ Route::middleware('guest')->group(function () {
     Route::post('/customer/login', [CustomerAuthController::class, 'login'])->name('customer.login.submit');
     Route::get('/customer/register', [CustomerAuthController::class, 'showRegisterForm'])->name('customer.register');
     Route::post('/customer/register', [CustomerAuthController::class, 'register'])->name('customer.register.submit');
+    Route::get('/customer/register/verify', [CustomerAuthController::class, 'showOtpVerificationForm'])->name('customer.register.verify');
+    Route::post('/customer/register/verify', [CustomerAuthController::class, 'verifyRegistrationOtp'])->name('customer.register.verify.submit');
+    Route::post('/customer/register/resend-otp', [CustomerAuthController::class, 'resendRegistrationOtp'])->name('customer.register.resend');
     Route::get('/auth/google', [CustomerAuthController::class, 'redirectToGoogle'])->name('auth.google');
     Route::get('/auth/google/callback', [CustomerAuthController::class, 'handleGoogleCallback'])->name('auth.google.callback');
 });

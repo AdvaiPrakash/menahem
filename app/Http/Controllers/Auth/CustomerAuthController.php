@@ -4,25 +4,40 @@ namespace App\Http\Controllers\Auth;
 
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
+use App\Mail\CustomerSignupOtpMail;
 use App\Models\Setting;
 use App\Models\User;
 use App\Services\CartService;
 use App\Services\CustomerLeadService;
+use App\Services\InquiryReplyService;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
+use Illuminate\Support\Testing\Fakes\MailFake;
 use Illuminate\View\View;
 
 class CustomerAuthController extends Controller
 {
+    public const OTP_TTL_MINUTES = 10;
+
+    public const OTP_MAX_ATTEMPTS = 5;
+
+    public const OTP_RESEND_COOLDOWN_SECONDS = 60;
+
+    public const OTP_MAX_RESENDS = 5;
+
     public function __construct(
         protected CustomerLeadService $leadService,
-        protected CartService $cartService
+        protected CartService $cartService,
+        protected InquiryReplyService $inquiryReplyService
     ) {}
 
     /**
@@ -93,39 +108,261 @@ class CustomerAuthController extends Controller
     }
 
     /**
-     * Handle customer registration submission.
+     * Handle customer registration submission by sending an Email OTP.
      */
     public function register(Request $request): RedirectResponse
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
+            'email' => ['required', 'string', 'email', 'max:255'],
             'phone' => ['nullable', 'string', 'max:30'],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
         ]);
 
-        $user = User::create([
-            'name' => $validated['name'],
-            'email' => strtolower(trim($validated['email'])),
-            'phone' => $validated['phone'] ?? null,
-            'password' => Hash::make($validated['password']),
-            'role' => UserRole::Customer,
-            'customer_type' => 'registered',
-            'last_login_at' => Carbon::now(),
+        $email = strtolower(trim($validated['email']));
+
+        if (User::where('email', $email)->exists()) {
+            return back()->withInput($request->except('password', 'password_confirmation'))
+                ->withErrors(['email' => 'An account with this email address already exists. Please sign in instead.']);
+        }
+
+        $otp = (string) random_int(100000, 999999);
+        $token = Str::random(40);
+        $now = Carbon::now();
+
+        $pendingData = [
+            'name' => trim($validated['name']),
+            'email' => $email,
+            'phone' => ! empty($validated['phone']) ? trim((string) $validated['phone']) : null,
+            'password_hash' => Hash::make($validated['password']),
+            'otp_hash' => Hash::make($otp),
+            'expires_at' => $now->copy()->addMinutes(self::OTP_TTL_MINUTES)->toIso8601String(),
+            'attempts' => 0,
+            'resend_count' => 0,
+            'last_sent_at' => $now->toIso8601String(),
+        ];
+
+        try {
+            $this->sendOtpEmail($pendingData['name'], $email, $otp);
+        } catch (\Throwable $e) {
+            Log::error('Customer signup OTP email failed', [
+                'email' => $email,
+                'error' => $e->getMessage(),
+            ]);
+
+            return back()->withInput($request->except('password', 'password_confirmation'))
+                ->withErrors(['email' => 'Unable to send verification OTP right now. Please try again in a moment.']);
+        }
+
+        Cache::put($this->pendingRegistrationCacheKey($token), $pendingData, now()->addMinutes(30));
+        $request->session()->put('pending_registration_token', $token);
+
+        return redirect()->route('customer.register.verify')
+            ->with('success', "We sent a 6-digit verification code to {$email}.");
+    }
+
+    /**
+     * Show the Email OTP verification screen for pending manual signup.
+     */
+    public function showOtpVerificationForm(Request $request): View|RedirectResponse
+    {
+        $token = (string) $request->session()->get('pending_registration_token', '');
+        $pending = $token !== '' ? Cache::get($this->pendingRegistrationCacheKey($token)) : null;
+
+        if (! is_array($pending) || empty($pending['email'])) {
+            return redirect()->route('customer.register')
+                ->with('error', 'Your signup session expired. Please enter your details to receive a new OTP.');
+        }
+
+        $content = require resource_path('content.php');
+        $lastSent = Carbon::parse($pending['last_sent_at']);
+        $cooldownRemaining = max(0, self::OTP_RESEND_COOLDOWN_SECONDS - (int) $lastSent->diffInSeconds(Carbon::now()));
+
+        return view('auth.customer-register-verify', [
+            'content' => $content,
+            'email' => $pending['email'],
+            'expiresInMinutes' => self::OTP_TTL_MINUTES,
+            'cooldownRemaining' => $cooldownRemaining,
+        ]);
+    }
+
+    /**
+     * Verify the Email OTP and complete customer account creation atomically.
+     */
+    public function verifyRegistrationOtp(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'otp' => ['required', 'digits:6'],
+        ], [
+            'otp.digits' => 'Please enter the 6-digit verification code sent to your email.',
         ]);
 
-        // Auto login on customer web guard
-        Auth::guard('web')->login($user);
+        $token = (string) $request->session()->get('pending_registration_token', '');
+        $cacheKey = $token !== '' ? $this->pendingRegistrationCacheKey($token) : '';
+        $pending = $cacheKey !== '' ? Cache::get($cacheKey) : null;
 
-        // Record in Customer Leads CRM
+        if (! is_array($pending) || empty($pending['email'])) {
+            return redirect()->route('customer.register')
+                ->with('error', 'Your signup session expired. Please register again.');
+        }
+
+        if (Carbon::now()->isAfter(Carbon::parse($pending['expires_at']))) {
+            return back()->withErrors([
+                'otp' => 'This verification code has expired. Please click Resend OTP to receive a new code.',
+            ]);
+        }
+
+        if ((int) ($pending['attempts'] ?? 0) >= self::OTP_MAX_ATTEMPTS) {
+            return back()->withErrors([
+                'otp' => 'Maximum OTP verification attempts exceeded. Please click Resend OTP to get a new code.',
+            ]);
+        }
+
+        if (! Hash::check((string) $validated['otp'], (string) $pending['otp_hash'])) {
+            $pending['attempts'] = ((int) ($pending['attempts'] ?? 0)) + 1;
+            Cache::put($cacheKey, $pending, now()->addMinutes(30));
+
+            $remaining = max(0, self::OTP_MAX_ATTEMPTS - $pending['attempts']);
+
+            return back()->withErrors([
+                'otp' => $remaining > 0
+                    ? "Invalid verification code. {$remaining} attempt(s) remaining."
+                    : 'Invalid verification code. Maximum attempts reached; please resend a new OTP.',
+            ]);
+        }
+
+        $email = strtolower(trim((string) $pending['email']));
+        $lock = Cache::lock("signup_complete:{$email}", 10);
+
+        $user = $lock->block(5, function () use ($pending, $email): User {
+            return DB::transaction(function () use ($pending, $email): User {
+                $existing = User::where('email', $email)->lockForUpdate()->first();
+                if ($existing) {
+                    if ($existing->isCustomer() && ! $existing->email_verified_at) {
+                        $existing->update(['email_verified_at' => Carbon::now()]);
+                    }
+
+                    return $existing;
+                }
+
+                return User::create([
+                    'name' => $pending['name'],
+                    'email' => $email,
+                    'email_verified_at' => Carbon::now(),
+                    'phone' => $pending['phone'] ?? null,
+                    'password' => $pending['password_hash'],
+                    'role' => UserRole::Customer,
+                    'customer_type' => 'registered',
+                    'last_login_at' => Carbon::now(),
+                ]);
+            });
+        });
+
+        Cache::forget($cacheKey);
+        $request->session()->forget('pending_registration_token');
+
+        if (! $user->isCustomer()) {
+            return redirect()->route('customer.login')
+                ->withErrors(['email' => 'Please use the administration portal to sign in.']);
+        }
+
+        Auth::guard('web')->login($user);
+        $request->session()->regenerate();
+
         $this->leadService->recordLeadFromUser($user, 'registered');
 
-        // Merge guest cart with customer account
         $guestToken = $this->cartService->resolveGuestToken($request);
         $this->cartService->mergeGuestCartToUser($guestToken, $user);
 
         return redirect()->intended(route('account.orders'))
-            ->with('success', 'Your customer account has been created successfully!');
+            ->with('success', 'Email verified and your customer account has been created!');
+    }
+
+    /**
+     * Resend a fresh Email OTP for a pending manual signup.
+     */
+    public function resendRegistrationOtp(Request $request): RedirectResponse
+    {
+        $token = (string) $request->session()->get('pending_registration_token', '');
+        $cacheKey = $token !== '' ? $this->pendingRegistrationCacheKey($token) : '';
+        $pending = $cacheKey !== '' ? Cache::get($cacheKey) : null;
+
+        if (! is_array($pending) || empty($pending['email'])) {
+            return redirect()->route('customer.register')
+                ->with('error', 'Your signup session expired. Please register again.');
+        }
+
+        if ((int) ($pending['resend_count'] ?? 0) >= self::OTP_MAX_RESENDS) {
+            return back()->withErrors([
+                'otp' => 'Maximum OTP resend limit reached. Please start registration again.',
+            ]);
+        }
+
+        $lastSent = Carbon::parse($pending['last_sent_at']);
+        $elapsed = (int) $lastSent->diffInSeconds(Carbon::now());
+        if ($elapsed < self::OTP_RESEND_COOLDOWN_SECONDS) {
+            $wait = self::OTP_RESEND_COOLDOWN_SECONDS - $elapsed;
+
+            return back()->withErrors([
+                'otp' => "Please wait {$wait} second(s) before requesting another OTP.",
+            ]);
+        }
+
+        $otp = (string) random_int(100000, 999999);
+        $now = Carbon::now();
+
+        try {
+            $this->sendOtpEmail((string) $pending['name'], (string) $pending['email'], $otp);
+        } catch (\Throwable $e) {
+            Log::error('Customer signup OTP resend failed', [
+                'email' => $pending['email'],
+                'error' => $e->getMessage(),
+            ]);
+
+            return back()->withErrors(['otp' => 'Unable to resend verification OTP right now. Please try again.']);
+        }
+
+        $pending['otp_hash'] = Hash::make($otp);
+        $pending['expires_at'] = $now->copy()->addMinutes(self::OTP_TTL_MINUTES)->toIso8601String();
+        $pending['attempts'] = 0;
+        $pending['resend_count'] = ((int) ($pending['resend_count'] ?? 0)) + 1;
+        $pending['last_sent_at'] = $now->toIso8601String();
+
+        Cache::put($cacheKey, $pending, now()->addMinutes(30));
+
+        return back()->with('success', "A new verification code has been sent to {$pending['email']}.");
+    }
+
+    protected function pendingRegistrationCacheKey(string $token): string
+    {
+        return "customer_signup_otp:{$token}";
+    }
+
+    protected function sendOtpEmail(string $customerName, string $toAddress, string $otp): void
+    {
+        $fromAddress = (string) config('mail.enquiry_from.address', 'info@menahem.co.in');
+        $businessName = (string) (Setting::get('seller_name') ?: 'MENAHEM');
+
+        $mailable = new CustomerSignupOtpMail(
+            customerName: $customerName,
+            otp: $otp,
+            expiresInMinutes: self::OTP_TTL_MINUTES,
+            businessName: $businessName,
+            fromAddress: $fromAddress,
+        );
+
+        if (Mail::getFacadeRoot() instanceof MailFake || (app()->runningUnitTests() && config('mail.default') === 'array')) {
+            Mail::to($toAddress, $customerName)->send($mailable);
+
+            return;
+        }
+
+        $health = $this->inquiryReplyService->getSmtpHealth();
+        if (! $health['ready']) {
+            throw new \RuntimeException(implode(' ', $health['issues']));
+        }
+
+        Mail::mailer('smtp')->to($toAddress, $customerName)->send($mailable);
     }
 
     /**
@@ -154,6 +391,27 @@ class CustomerAuthController extends Controller
 
         $state = Str::random(40);
         session(['google_oauth_state' => $state]);
+
+        $source = (string) $request->query('source', '');
+        $requestedRedirect = $this->sanitizeRedirectTarget((string) $request->query('redirect', ''), $request);
+        $refererTarget = $this->sanitizeRedirectTarget((string) $request->headers->get('referer', ''), $request);
+
+        $targetRedirect = route('account.orders');
+        $intendedUrl = (string) $request->session()->get('url.intended', '');
+        $intendedPath = (string) parse_url($intendedUrl, PHP_URL_PATH);
+
+        if ($source === 'checkout' || ($requestedRedirect && str_starts_with((string) parse_url($requestedRedirect, PHP_URL_PATH), '/checkout'))) {
+            $targetRedirect = $requestedRedirect ?: ($refererTarget ?: route('checkout.index'));
+        } elseif ($source === '' && $refererTarget && str_starts_with((string) parse_url($refererTarget, PHP_URL_PATH), '/checkout')) {
+            $targetRedirect = $refererTarget;
+        } elseif (str_starts_with($intendedPath, '/account')) {
+            $targetRedirect = $intendedUrl;
+        } elseif (str_starts_with($intendedPath, '/checkout')) {
+            // Clear stale checkout intended URL when login was started from navbar/login page
+            $request->session()->forget('url.intended');
+        }
+
+        session(['google_oauth_redirect' => $targetRedirect]);
 
         $query = http_build_query([
             'client_id' => $clientId,
@@ -255,9 +513,19 @@ class CustomerAuthController extends Controller
             // Sync with Customer Leads CRM
             $this->leadService->recordLeadFromUser($user, 'google');
 
-            // Merge guest cart with customer account
+            // Merge guest cart with customer account (preserving checkout session data)
             $guestToken = $this->cartService->resolveGuestToken($request);
             $this->cartService->mergeGuestCartToUser($guestToken, $user);
+
+            $redirectTarget = (string) $request->session()->pull('google_oauth_redirect', '');
+            $request->session()->forget('google_oauth_state');
+
+            if ($redirectTarget !== '') {
+                $request->session()->forget('url.intended');
+
+                return redirect($redirectTarget)
+                    ->with('success', "Signed in with Google as {$user->name}.");
+            }
 
             return redirect()->intended(route('account.orders'))
                 ->with('success', "Signed in with Google as {$user->name}.");
@@ -266,5 +534,34 @@ class CustomerAuthController extends Controller
 
             return redirect()->route('customer.login')->with('error', 'Google authentication error: '.$e->getMessage());
         }
+    }
+
+    /**
+     * Validate a redirect URL so only safe same-origin storefront paths are accepted.
+     */
+    protected function sanitizeRedirectTarget(string $rawUrl, Request $request): ?string
+    {
+        $trimmed = trim($rawUrl);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        $parsed = parse_url($trimmed);
+        if ($parsed === false) {
+            return null;
+        }
+
+        if (isset($parsed['host']) && strcasecmp((string) $parsed['host'], (string) $request->getHost()) !== 0) {
+            return null;
+        }
+
+        $path = '/'.ltrim((string) ($parsed['path'] ?? '/'), '/');
+        if (str_starts_with($path, '/admin') || str_starts_with($path, '/auth/') || str_starts_with($path, '/customer/')) {
+            return null;
+        }
+
+        $query = isset($parsed['query']) && $parsed['query'] !== '' ? '?'.$parsed['query'] : '';
+
+        return $path.$query;
     }
 }

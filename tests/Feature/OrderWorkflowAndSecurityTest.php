@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\UserRole;
+use App\Mail\CustomerSignupOtpMail;
 use App\Models\AdminNotification;
 use App\Models\Coupon;
 use App\Models\Invoice;
@@ -16,6 +17,7 @@ use App\Services\InvoiceService;
 use App\Services\RazorpayService;
 use App\Services\StockService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -801,5 +803,143 @@ class OrderWorkflowAndSecurityTest extends TestCase
         $this->assertStringStartsWith('https://accounts.google.com/o/oauth2/v2/auth?', $location);
         $this->assertStringContainsString('client_id=test-google-client-id', $location);
         $this->assertStringContainsString(urlencode(route('auth.google.callback')), $location);
+    }
+
+    public function test_google_login_redirects_correctly_from_navbar_vs_checkout_and_links_or_creates_customer(): void
+    {
+        config([
+            'services.google.client_id' => 'test-google-client-id',
+            'services.google.client_secret' => 'test-google-client-secret',
+        ]);
+
+        Http::fake([
+            'https://oauth2.googleapis.com/token' => Http::response(['access_token' => 'fake-token'], 200),
+            'https://www.googleapis.com/oauth2/v3/userinfo' => Http::response([
+                'sub' => 'google-sub-12345',
+                'email' => 'mobileuser@example.com',
+                'name' => 'Mobile Google User',
+                'picture' => 'https://example.com/avatar.jpg',
+            ], 200),
+        ]);
+
+        // 1. Mobile/desktop navbar Google login with stale checkout intended URL must NOT redirect to /checkout
+        $this->withSession(['url.intended' => route('checkout.index')])
+            ->withHeader('User-Agent', 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148')
+            ->get(route('auth.google', ['source' => 'navbar']))
+            ->assertRedirect();
+
+        $state = session('google_oauth_state');
+        $callbackRes = $this->get(route('auth.google.callback', ['code' => 'auth-code-1', 'state' => $state]));
+        $callbackRes->assertRedirect(route('account.orders'));
+
+        $this->assertAuthenticated('web');
+        $createdUser = User::where('email', 'mobileuser@example.com')->firstOrFail();
+        $this->assertSame('google', $createdUser->customer_type);
+        $this->assertSame('google-sub-12345', $createdUser->google_id);
+
+        // 2. Starting Google login from checkout preserves checkout?mode=buy_now and merges guest cart
+        $this->post(route('customer.logout'));
+        $product = Product::create([
+            'name' => 'Google Cart Cushion',
+            'slug' => 'google-cart-cushion',
+            'category' => 'Cushions',
+            'category_slug' => 'cushions',
+            'price' => '₹750',
+            'numeric_price' => 750,
+            'gst_rate' => 5.00,
+            'stock_quantity' => 10,
+            'in_stock' => true,
+        ]);
+
+        $guestToken = 'guest-google-cart-1';
+        $this->withHeader('X-Guest-Token', $guestToken)
+            ->postJson(route('cart.add'), ['product_id' => $product->id, 'quantity' => 1])
+            ->assertOk();
+
+        $this->get(route('auth.google', ['source' => 'checkout', 'redirect' => '/checkout?mode=buy_now']))
+            ->assertRedirect();
+
+        $state2 = session('google_oauth_state');
+        $this->withHeader('X-Guest-Token', $guestToken)
+            ->get(route('auth.google.callback', ['code' => 'auth-code-2', 'state' => $state2]))
+            ->assertRedirect('/checkout?mode=buy_now');
+
+        $this->assertAuthenticatedAs($createdUser, 'web');
+        $this->assertDatabaseHas('cart_items', [
+            'user_id' => $createdUser->id,
+            'product_id' => $product->id,
+            'quantity' => 1,
+        ]);
+    }
+
+    public function test_manual_signup_email_otp_handles_invalid_expired_resend_and_prevents_duplicates(): void
+    {
+        Mail::fake();
+
+        // 1. Start registration -> OTP sent to exact email, account NOT created yet
+        $this->post(route('customer.register.submit'), [
+            'name' => 'Kavya Nair',
+            'email' => 'kavya@example.com',
+            'phone' => '+919820011999',
+            'password' => 'password123',
+            'password_confirmation' => 'password123',
+        ])->assertRedirect(route('customer.register.verify'));
+
+        $this->assertDatabaseMissing('users', ['email' => 'kavya@example.com']);
+
+        $firstOtp = null;
+        Mail::assertSent(CustomerSignupOtpMail::class, function ($mail) use (&$firstOtp): bool {
+            $firstOtp = $mail->otp;
+
+            return $mail->hasTo('kavya@example.com');
+        });
+        $this->assertMatchesRegularExpression('/^\d{6}$/', (string) $firstOtp);
+
+        // 2. Wrong OTP fails with error and does not create account
+        $this->post(route('customer.register.verify.submit'), ['otp' => '000000'])
+            ->assertSessionHasErrors('otp');
+        $this->assertDatabaseMissing('users', ['email' => 'kavya@example.com']);
+
+        // 3. Resend cooldown blocks immediate resend, then allows after 60s and invalidates old OTP
+        $this->post(route('customer.register.resend'))
+            ->assertSessionHasErrors('otp');
+
+        $this->travel(65)->seconds();
+        $secondOtp = null;
+        $this->post(route('customer.register.resend'))
+            ->assertSessionHas('success');
+
+        Mail::assertSent(CustomerSignupOtpMail::class, 2);
+        $sentMails = Mail::sent(CustomerSignupOtpMail::class);
+        $secondOtp = $sentMails->last()->otp;
+
+        // 4. Expired OTP is rejected
+        $this->travel(11)->minutes();
+        $this->post(route('customer.register.verify.submit'), ['otp' => $secondOtp])
+            ->assertSessionHasErrors('otp');
+        $this->assertDatabaseMissing('users', ['email' => 'kavya@example.com']);
+
+        // 5. Resend fresh OTP and verify -> creates verified customer account once
+        $this->post(route('customer.register.resend'))->assertSessionHas('success');
+        $thirdOtp = Mail::sent(CustomerSignupOtpMail::class)->last()->otp;
+
+        $this->post(route('customer.register.verify.submit'), ['otp' => $thirdOtp])
+            ->assertRedirect(route('account.orders'));
+
+        $this->assertAuthenticated('web');
+        $this->assertSame(1, User::where('email', 'kavya@example.com')->count());
+        $user = User::where('email', 'kavya@example.com')->firstOrFail();
+        $this->assertNotNull($user->email_verified_at);
+
+        // 6. Duplicate registration with same email is rejected
+        $this->post(route('customer.logout'));
+        $this->post(route('customer.register.submit'), [
+            'name' => 'Kavya Duplicate',
+            'email' => 'kavya@example.com',
+            'password' => 'password123',
+            'password_confirmation' => 'password123',
+        ])->assertSessionHasErrors('email');
+
+        $this->assertSame(1, User::where('email', 'kavya@example.com')->count());
     }
 }

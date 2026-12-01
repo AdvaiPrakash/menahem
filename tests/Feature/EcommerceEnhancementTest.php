@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\UserRole;
+use App\Mail\CustomerSignupOtpMail;
 use App\Models\Category;
 use App\Models\Coupon;
 use App\Models\CustomerLead;
@@ -17,6 +18,7 @@ use App\Services\RazorpayService;
 use App\Services\StockService;
 use App\Services\TaxCalculationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 
 class EcommerceEnhancementTest extends TestCase
@@ -369,6 +371,8 @@ class EcommerceEnhancementTest extends TestCase
 
     public function test_customer_registration_and_login(): void
     {
+        Mail::fake();
+
         $response = $this->post(route('customer.register.submit'), [
             'name' => 'Priya Patel',
             'email' => 'priya@example.com',
@@ -377,10 +381,26 @@ class EcommerceEnhancementTest extends TestCase
             'phone' => '9825098250',
         ]);
 
-        $response->assertRedirect(route('account.orders'));
+        $response->assertRedirect(route('customer.register.verify'));
+        $this->assertGuest();
+
+        $otp = null;
+        Mail::assertSent(CustomerSignupOtpMail::class, function ($mail) use (&$otp): bool {
+            $otp = $mail->otp;
+
+            return $mail->hasTo('priya@example.com');
+        });
+        $this->assertNotNull($otp);
+
+        $verifyRes = $this->post(route('customer.register.verify.submit'), [
+            'otp' => $otp,
+        ]);
+
+        $verifyRes->assertRedirect(route('account.orders'));
         $this->assertAuthenticated();
 
         $user = User::where('email', 'priya@example.com')->first();
+        $this->assertNotNull($user->email_verified_at);
         $this->assertEquals(UserRole::Customer, $user->role);
 
         // Unified customer lead was created
