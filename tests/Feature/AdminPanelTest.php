@@ -43,7 +43,8 @@ class AdminPanelTest extends TestCase
         ]);
 
         $loginResponse->assertRedirect(route('admin.dashboard'));
-        $this->assertAuthenticatedAs($admin);
+        $this->assertAuthenticatedAs($admin, 'admin');
+        $this->assertGuest('web');
 
         $dashResponse = $this->actingAs($admin)->get(route('admin.dashboard'));
         $dashResponse->assertStatus(200);
@@ -65,7 +66,8 @@ class AdminPanelTest extends TestCase
         ]);
 
         $loginResponse->assertRedirect(route('admin.dashboard'));
-        $this->assertAuthenticatedAs($admin);
+        $this->assertAuthenticatedAs($admin, 'admin');
+        $this->assertGuest('web');
     }
 
     public function test_admin_can_create_a_product(): void

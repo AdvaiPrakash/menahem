@@ -18,7 +18,7 @@ class AuthController extends Controller
      */
     public function showLoginForm(): View|RedirectResponse
     {
-        if (Auth::check()) {
+        if (Auth::guard('admin')->check()) {
             return redirect()->route('admin.dashboard');
         }
 
@@ -51,7 +51,7 @@ class AuthController extends Controller
             })->whereIn('role', [UserRole::Admin, UserRole::Editor, UserRole::Viewer])->first();
 
             if ($user && Hash::check($password, $user->password)) {
-                Auth::login($user, $remember);
+                Auth::guard('admin')->login($user, $remember);
                 $request->session()->regenerate();
                 $user->update(['last_login_at' => now()]);
 
@@ -76,8 +76,7 @@ class AuthController extends Controller
      */
     public function logout(Request $request): RedirectResponse
     {
-        Auth::logout();
-        $request->session()->invalidate();
+        Auth::guard('admin')->logout();
         $request->session()->regenerateToken();
 
         return redirect()->route('admin.login')

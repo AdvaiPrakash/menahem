@@ -109,7 +109,7 @@ class MultiAdminEmailAndMobileUiTest extends TestCase
         });
     }
 
-    public function test_admin_order_show_renders_whatsapp_invoice_share_link(): void
+    public function test_admin_order_show_retains_download_invoice_and_removes_unnecessary_actions(): void
     {
         Storage::fake('public');
 
@@ -144,9 +144,12 @@ class MultiAdminEmailAndMobileUiTest extends TestCase
 
         $response = $this->actingAs($admin)->get(route('admin.orders.show', $order));
         $response->assertOk();
-        $response->assertSee('Share on WhatsApp');
-        $response->assertSee('https://wa.me/919820099887?text=', false);
-        $response->assertSee($order->invoice->pdf_token, false);
+        $response->assertSee('Download Invoice (PDF)');
+        $response->assertSee('admin-notification-bell-btn');
+        $response->assertSee('admin-voice-toggle-btn');
+        $response->assertDontSee('Share on WhatsApp');
+        $response->assertDontSee('Print Bill');
+        $response->assertDontSee('Back to Orders');
     }
 
     public function test_mobile_responsive_classes_present_on_cart_drawer_and_wishlist(): void

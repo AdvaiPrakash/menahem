@@ -61,10 +61,18 @@ class CustomerAuthController extends Controller
 
         $remember = $request->boolean('remember');
 
-        if (Auth::attempt(['email' => $credentials['email'], 'password' => $credentials['password']], $remember)) {
-            $request->session()->regenerate();
+        if (Auth::guard('web')->attempt(['email' => $credentials['email'], 'password' => $credentials['password']], $remember)) {
+            $user = Auth::guard('web')->user();
 
-            $user = Auth::user();
+            if (! $user || ! $user->isCustomer()) {
+                Auth::guard('web')->logout();
+
+                return back()->withErrors([
+                    'email' => 'Please use the administration portal to sign in.',
+                ])->onlyInput('email');
+            }
+
+            $request->session()->regenerate();
             $user->update(['last_login_at' => Carbon::now()]);
 
             // Sync with customer leads
@@ -106,8 +114,8 @@ class CustomerAuthController extends Controller
             'last_login_at' => Carbon::now(),
         ]);
 
-        // Auto login
-        Auth::login($user);
+        // Auto login on customer web guard
+        Auth::guard('web')->login($user);
 
         // Record in Customer Leads CRM
         $this->leadService->recordLeadFromUser($user, 'registered');
@@ -125,8 +133,7 @@ class CustomerAuthController extends Controller
      */
     public function logout(Request $request): RedirectResponse
     {
-        Auth::logout();
-        $request->session()->invalidate();
+        Auth::guard('web')->logout();
         $request->session()->regenerateToken();
 
         return redirect()->route('home')->with('success', 'You have been signed out.');
@@ -238,7 +245,7 @@ class CustomerAuthController extends Controller
                 ]);
             }
 
-            Auth::login($user, true);
+            Auth::guard('web')->login($user, true);
 
             // Sync with Customer Leads CRM
             $this->leadService->recordLeadFromUser($user, 'google');

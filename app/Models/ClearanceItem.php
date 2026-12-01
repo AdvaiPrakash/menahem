@@ -22,6 +22,67 @@ class ClearanceItem extends Model
     }
 
     /**
+     * Synchronize fallback clearance sale items from content.php into the database
+     * when clearance_items has not yet been managed by an admin.
+     */
+    public static function syncFallbackProductsIfUnmanaged(): void
+    {
+        if (! self::ensureTableExists()) {
+            return;
+        }
+
+        if (self::exists() || Setting::get('clearance_sale_managed') === '1' || ! Product::exists()) {
+            return;
+        }
+
+        $contentPath = resource_path('content.php');
+        if (! is_file($contentPath)) {
+            return;
+        }
+
+        $content = require $contentPath;
+        $fallbackProducts = $content['CLEARANCE_SALE']['products'] ?? [];
+        if (empty($fallbackProducts)) {
+            return;
+        }
+
+        $order = 1;
+        foreach ($fallbackProducts as $item) {
+            $product = null;
+            if (! empty($item['name'])) {
+                $product = Product::where('name', $item['name'])->first();
+            }
+            if (! $product && ! empty($item['id'])) {
+                $product = Product::find((int) $item['id']);
+            }
+            if (! $product) {
+                continue;
+            }
+
+            $pct = 20.0;
+            if (! empty($item['discount_percent']) && preg_match('/(\d+(?:\.\d+)?)\s*%/', (string) $item['discount_percent'], $m) === 1) {
+                $pct = min(99.0, max(1.0, (float) $m[1]));
+            }
+
+            self::updateOrCreate(
+                ['product_id' => $product->id],
+                [
+                    'discount_type' => 'percentage',
+                    'discount_value' => $pct,
+                    'show_on_homepage' => true,
+                    'show_in_all_products' => true,
+                    'display_order' => $order++,
+                    'is_active' => true,
+                ]
+            );
+        }
+
+        if (self::exists()) {
+            Setting::set('clearance_sale_managed', '1', 'clearance');
+        }
+    }
+
+    /**
      * Ensure the clearance_items table exists even if the latest migration was not yet executed.
      */
     public static function ensureTableExists(): bool

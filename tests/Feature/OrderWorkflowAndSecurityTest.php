@@ -446,6 +446,13 @@ class OrderWorkflowAndSecurityTest extends TestCase
 
         $this->assertSame($first->id, $second->id);
         $this->assertSame(1, Invoice::where('order_id', $order->id)->count());
+        $this->assertNull($first->fresh()->pdf_path);
+        $this->assertEmpty(Storage::disk('public')->files('invoices'));
+
+        $downloadRes = $this->get(route('invoices.download.token', ['token' => $first->pdf_token]));
+        $downloadRes->assertOk()
+            ->assertHeader('content-type', 'application/pdf');
+        $this->assertStringContainsString('attachment', (string) $downloadRes->headers->get('content-disposition'));
     }
 
     public function test_razorpay_webhook_validates_signature_and_amount_and_processes_idempotently(): void
@@ -684,5 +691,88 @@ class OrderWorkflowAndSecurityTest extends TestCase
         $this->actingAs($admin)->get(route('admin.accounts.index'))
             ->assertOk()
             ->assertSee($originalOrderNumber);
+    }
+
+    public function test_clearance_sale_syncs_fallback_products_between_homepage_and_admin_panel(): void
+    {
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+
+        Product::create([
+            'name' => 'Handcrafted Mulmul Cotton Bedsheet Set',
+            'slug' => 'handcrafted-mulmul-cotton-bedsheet-set',
+            'category' => 'Bedsheets',
+            'category_slug' => 'bedsheets',
+            'price' => '₹1,999',
+            'numeric_price' => 1999,
+            'stock_quantity' => 10,
+            'in_stock' => true,
+        ]);
+
+        // Visiting admin clearance management syncs fallback clearance products into DB
+        $adminRes = $this->actingAs($admin)->get(route('admin.clearance.index'));
+        $adminRes->assertOk()
+            ->assertSee('Handcrafted Mulmul Cotton Bedsheet Set')
+            ->assertDontSee('No product selected for clearance sale');
+
+        // Homepage uses the exact same synced DB clearance items
+        $this->get(route('home'))
+            ->assertOk()
+            ->assertSee('Handcrafted Mulmul Cotton Bedsheet Set')
+            ->assertSee('50% OFF');
+    }
+
+    public function test_admin_and_customer_authentication_sessions_and_menus_are_separated(): void
+    {
+        $admin = User::factory()->create([
+            'email' => 'admin@menahem.com',
+            'password' => bcrypt('admin12345'),
+            'role' => UserRole::Admin,
+        ]);
+
+        $customer = User::factory()->create([
+            'email' => 'buyer@example.com',
+            'password' => bcrypt('customer12345'),
+            'role' => UserRole::Customer,
+        ]);
+
+        // 1. Customer logs in via web guard -> no Admin Control Panel in navbar, blocked from /admin
+        $this->post(route('customer.login.submit'), [
+            'email' => 'buyer@example.com',
+            'password' => 'customer12345',
+        ])->assertRedirect(route('account.orders'));
+
+        $this->get(route('home'))
+            ->assertOk()
+            ->assertDontSee('Admin Control Panel')
+            ->assertDontSee('Admin Panel');
+
+        $this->get(route('admin.dashboard'))->assertStatus(403);
+        $this->get(route('admin.login'))->assertOk();
+
+        // 2. Admin logs in via admin guard in the same browser session -> both sessions coexist independently
+        $this->post(route('admin.login.submit'), [
+            'email' => 'admin@menahem.com',
+            'password' => 'admin12345',
+        ])->assertRedirect(route('admin.dashboard'));
+
+        $this->assertTrue(auth()->guard('admin')->check());
+        $this->assertTrue(auth()->guard('web')->check());
+        $this->get(route('admin.dashboard'))->assertOk();
+
+        // 3. Logging out of Admin does NOT log out the Customer
+        $this->post(route('admin.logout'))->assertRedirect(route('admin.login'));
+        $this->assertFalse(auth()->guard('admin')->check());
+        $this->assertTrue(auth()->guard('web')->check());
+
+        // 4. Re-login Admin, then log out Customer -> does NOT log out Admin
+        $this->post(route('admin.login.submit'), [
+            'email' => 'admin@menahem.com',
+            'password' => 'admin12345',
+        ])->assertRedirect(route('admin.dashboard'));
+
+        $this->post(route('customer.logout'))->assertRedirect(route('home'));
+        $this->assertFalse(auth()->guard('web')->check());
+        $this->assertTrue(auth()->guard('admin')->check());
+        $this->get(route('admin.dashboard'))->assertOk();
     }
 }

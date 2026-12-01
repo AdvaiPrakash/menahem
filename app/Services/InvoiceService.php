@@ -10,7 +10,6 @@ use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Support\Testing\Fakes\MailFake;
 
@@ -107,16 +106,10 @@ class InvoiceService
             return $invoice;
         }
 
-        $invoiceNumber = $invoice->invoice_number;
-
-        // Generate and save PDF
+        // Render PDF in memory for email attachment (browser downloads stream directly to the user's device)
         $pdfOutput = null;
         try {
-            $pdf = $this->renderPdf($invoice);
-            $pdfOutput = $pdf->output();
-            $fileName = "invoices/{$invoiceNumber}.pdf";
-            Storage::disk('public')->put($fileName, $pdfOutput);
-            $invoice->update(['pdf_path' => $fileName]);
+            $pdfOutput = $this->renderPdf($invoice)->output();
         } catch (\Throwable $e) {
             Log::error('Invoice PDF generation failed: '.$e->getMessage());
         }
@@ -163,25 +156,14 @@ class InvoiceService
             $businessName = (string) (Setting::get('seller_name') ?: 'MENAHEM');
 
             $downloadUrl = route('invoices.download.token', ['token' => $invoice->pdf_token]);
-            $pdfFullPath = $invoice->pdf_path && Storage::disk('public')->exists($invoice->pdf_path)
-                ? Storage::disk('public')->path($invoice->pdf_path)
-                : null;
+            $pdfData = $pdfBytes ?? $this->renderPdf($invoice)->output();
 
-            $pdfData = (! $pdfFullPath || ! is_file($pdfFullPath))
-                ? ($pdfBytes ?? $this->renderPdf($invoice)->output())
-                : null;
-
-            $sendCallback = function ($message) use ($invoice, $customerEmail, $fromAddress, $businessName, $pdfFullPath, $pdfData): void {
+            $sendCallback = function ($message) use ($invoice, $customerEmail, $fromAddress, $businessName, $pdfData): void {
                 $message->from($fromAddress, $businessName)
                     ->to($customerEmail, $invoice->customer_name)
                     ->subject("Order Confirmed & Tax Invoice #{$invoice->invoice_number} for Order #{$invoice->order->order_number} - MENAHEM");
 
-                if ($pdfFullPath && is_file($pdfFullPath)) {
-                    $message->attach($pdfFullPath, [
-                        'as' => "{$invoice->invoice_number}.pdf",
-                        'mime' => 'application/pdf',
-                    ]);
-                } elseif (is_string($pdfData) && $pdfData !== '') {
+                if (is_string($pdfData) && $pdfData !== '') {
                     $message->attachData($pdfData, "{$invoice->invoice_number}.pdf", [
                         'mime' => 'application/pdf',
                     ]);

@@ -4,103 +4,76 @@
 @section('header_title', "Order Details: #{$order->order_number}")
 
 @section('header_actions')
-    <button type="button"
-            onclick="window.print()"
-            class="inline-flex items-center gap-2 px-4 py-2 border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-800 text-xs font-semibold uppercase tracking-wider transition-all cursor-pointer print:hidden">
-        <span>Print Bill</span>
-    </button>
-    @if($invoice && $invoice->pdf_token)
-        @php
-            $waPhone = preg_replace('/[^0-9]/', '', (string) $order->customer_phone);
-            $waInvoiceUrl = route('invoices.download.token', ['token' => $invoice->pdf_token]);
-            $waText = rawurlencode("Hello {$order->customer_name}, thank you for shopping with MENAHEM! Here is your GST Tax Invoice ({$invoice->invoice_number}) for Order #{$order->order_number} (₹".number_format((float) $order->grand_total, 2)."): {$waInvoiceUrl}");
-            $waShareHref = $waPhone !== '' ? "https://wa.me/{$waPhone}?text={$waText}" : "https://wa.me/?text={$waText}";
-        @endphp
-        <a href="{{ $waShareHref }}"
-           target="_blank"
-           rel="noopener noreferrer"
-           class="inline-flex items-center gap-2 px-4 py-2 border border-emerald-700 bg-emerald-50 hover:bg-emerald-700 text-emerald-900 hover:text-white text-xs font-semibold uppercase tracking-wider transition-all print:hidden">
-            <span>Share on WhatsApp</span>
-        </a>
-    @endif
-    <a href="{{ route('admin.orders.invoice', $order) }}" 
-       class="inline-flex items-center gap-2 px-4 py-2 bg-neutral-900 hover:bg-black text-white text-xs font-semibold uppercase tracking-wider transition-all shadow-none print:hidden">
+    <a href="{{ route('admin.orders.invoice', $order) }}"
+       class="inline-flex items-center gap-2 px-4 py-2 bg-neutral-900 hover:bg-black text-white text-xs font-semibold uppercase tracking-wider transition-all shadow-none">
         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
         <span>Download Invoice (PDF)</span>
-    </a>
-    <a href="{{ route('admin.accounts.index') }}" 
-       class="px-3.5 py-2 border border-neutral-300 text-neutral-700 text-xs font-semibold uppercase tracking-wider hover:bg-neutral-100 transition-colors print:hidden">
-        Accounts
-    </a>
-    <a href="{{ route('admin.orders.index') }}" 
-       class="px-3.5 py-2 border border-neutral-300 text-neutral-700 text-xs font-semibold uppercase tracking-wider hover:bg-neutral-100 transition-colors print:hidden">
-        Back to Orders
     </a>
 @endsection
 
 @section('content')
-<div class="space-y-6">
-    <!-- Top Header Card -->
-    <div class="bg-white p-6 border border-neutral-200 shadow-none">
-        <div class="flex flex-col sm:flex-row justify-between items-start gap-4 pb-6 border-b border-neutral-200">
+<div class="space-y-4">
+    <!-- Top Header Card (Compact) -->
+    <div class="bg-white p-4 sm:p-5 border border-neutral-200 shadow-none">
+        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 pb-4 border-b border-neutral-200">
             <div>
-                <div class="flex items-center gap-3">
-                    <h2 class="text-xl font-bold font-mono text-neutral-900">#{{ $order->order_number }}</h2>
-                    <span class="px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider border
+                <div class="flex flex-wrap items-center gap-2">
+                    <h2 class="text-lg font-bold font-mono text-neutral-900">#{{ $order->order_number }}</h2>
+                    <span class="px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider border
                         {{ $order->payment_status === 'paid' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' : 'bg-amber-50 text-amber-800 border-amber-300' }}">
                         {{ ucfirst($order->payment_status) }}
                     </span>
-                    <span class="px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider border
+                    <span class="px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider border
                         {{ $order->order_status === 'delivered' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' : 'bg-neutral-100 text-neutral-800 border-neutral-300' }}">
                         {{ ucfirst($order->order_status) }}
                     </span>
                 </div>
-                <p class="text-xs text-neutral-500 mt-1">
-                    Placed on {{ $order->created_at->format('F d, Y \a\t h:i A') }} • Payment Ref: <span class="font-mono">{{ $order->razorpay_payment_id ?: 'Pending' }}</span>
+                <p class="text-[11px] text-neutral-500 mt-1">
+                    Placed {{ $order->created_at->format('d M Y, h:i A') }} • Payment Ref: <span class="font-mono">{{ $order->razorpay_payment_id ?: 'Pending' }}</span>
                 </p>
             </div>
 
-            <div class="text-right">
-                <span class="text-xs text-neutral-400 block uppercase tracking-wider">Total Payable Amount</span>
-                <span class="text-2xl font-bold text-neutral-900">₹{{ number_format($order->grand_total, 2) }}</span>
+            <div class="sm:text-right">
+                <span class="text-[10px] text-neutral-400 block uppercase tracking-wider">Total Payable</span>
+                <span class="text-xl font-bold text-neutral-900">₹{{ number_format($order->grand_total, 2) }}</span>
             </div>
         </div>
 
         <!-- Details Grid -->
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-6 text-xs">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 text-xs">
             <div>
-                <h4 class="font-bold uppercase tracking-wider text-neutral-400 mb-1.5">Customer Information</h4>
+                <h4 class="font-bold uppercase tracking-wider text-neutral-400 mb-1">Customer</h4>
                 <p class="text-sm font-bold text-neutral-900">{{ $order->customer_name }}</p>
                 <p class="text-neutral-600 mt-0.5">{{ $order->customer_phone ?: 'No phone provided' }}</p>
                 <p class="text-neutral-600">{{ $order->customer_email }}</p>
                 @if($order->customer_gstin)
-                    <p class="mt-1 font-semibold text-neutral-900">Customer GSTIN: {{ $order->customer_gstin }}</p>
+                    <p class="mt-1 font-semibold text-neutral-900">GSTIN: {{ $order->customer_gstin }}</p>
                 @endif
-                <span class="inline-block mt-2 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-neutral-100 text-neutral-800 border border-neutral-300">
+                <span class="inline-block mt-1.5 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-neutral-100 text-neutral-800 border border-neutral-300">
                     {{ ucfirst($order->customer_type) }} Customer
                 </span>
             </div>
 
             <div>
-                <h4 class="font-bold uppercase tracking-wider text-neutral-400 mb-1.5">Shipping / Delivery Address</h4>
+                <h4 class="font-bold uppercase tracking-wider text-neutral-400 mb-1">Shipping Address</h4>
                 @php $s = $order->shipping_address ?? []; @endphp
                 <p class="text-sm font-bold text-neutral-900">{{ $s['full_name'] ?? $order->customer_name }}</p>
-                <p class="text-neutral-600 mt-0.5">Phone: {{ $s['phone'] ?? $order->customer_phone }}</p>
-                <p class="text-neutral-600 mt-1">
+                <p class="text-neutral-600 mt-0.5">{{ $s['phone'] ?? $order->customer_phone }}</p>
+                <p class="text-neutral-600 mt-0.5">
                     {{ $s['address_line1'] ?? '' }} {{ $s['address_line2'] ?? '' }}<br>
                     {{ $s['city'] ?? '' }}, {{ $s['state'] ?? '' }} - {{ $s['pin_code'] ?? '' }}
                 </p>
             </div>
 
             <div>
-                <h4 class="font-bold uppercase tracking-wider text-neutral-400 mb-1.5">Billing Address</h4>
+                <h4 class="font-bold uppercase tracking-wider text-neutral-400 mb-1">Billing &amp; Payment</h4>
                 @php $b = $order->billing_address ?? []; @endphp
                 <p class="text-sm font-bold text-neutral-900">{{ $b['full_name'] ?? $order->customer_name }}</p>
-                <p class="text-neutral-600 mt-1">
+                <p class="text-neutral-600 mt-0.5">
                     {{ $b['address_line1'] ?? '' }} {{ $b['address_line2'] ?? '' }}<br>
                     {{ $b['city'] ?? '' }}, {{ $b['state'] ?? '' }} - {{ $b['pin_code'] ?? '' }}
                 </p>
-                <div class="mt-3 pt-3 border-t border-neutral-200">
+                <div class="mt-2 pt-2 border-t border-neutral-200">
                     <p class="text-neutral-500">
                         Method: <strong class="text-neutral-800">{{ $order->payment_method ?: 'Razorpay' }}</strong>
                         @if($order->isSimulatedPayment())

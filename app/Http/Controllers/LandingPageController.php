@@ -61,6 +61,7 @@ class LandingPageController extends Controller
             }
 
             if (Schema::hasTable('clearance_items')) {
+                ClearanceItem::syncFallbackProductsIfUnmanaged();
                 $isManaged = ClearanceItem::exists() || Setting::get('clearance_sale_managed') === '1';
                 if ($isManaged) {
                     $clearanceItems = ClearanceItem::with('product')

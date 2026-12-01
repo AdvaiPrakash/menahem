@@ -234,23 +234,11 @@
                                     </svg>
                                     <span>Proceed to Checkout</span>
                                 </a>
-
-                                @if(Auth::user()->role === \App\Enums\UserRole::Admin || Auth::user()->role === \App\Enums\UserRole::Editor || Auth::user()->role === \App\Enums\UserRole::Viewer)
-                                    <a href="{{ route('admin.dashboard') }}" 
-                                       @click="userMenuOpen = false"
-                                       class="flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-amber-50 text-amber-900 transition-colors font-bold">
-                                        <svg class="w-4 h-4 text-amber-700" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                                            <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
-                                            <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
-                                        </svg>
-                                        <span>Admin Control Panel</span>
-                                    </a>
-                                @endif
                             </div>
 
                             <!-- Sign Out -->
                             <div class="pt-2 mt-1.5 border-t border-neutral-100">
-                                <form method="POST" action="{{ Auth::user()->isCustomer() ? route('customer.logout') : route('admin.logout') }}">
+                                <form method="POST" action="{{ route('customer.logout') }}">
                                     @csrf
                                     <button type="submit" 
                                             class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-rose-600 hover:bg-rose-50 text-xs font-bold transition-colors cursor-pointer text-left">
@@ -477,17 +465,11 @@
                                 <a href="{{ route('account.orders') }}" class="py-2 px-3 text-center bg-white/15 hover:bg-white/20 rounded-lg text-xs font-semibold text-white">
                                     My Orders
                                 </a>
-                                @if(Auth::user()->role === \App\Enums\UserRole::Admin || Auth::user()->role === \App\Enums\UserRole::Editor)
-                                    <a href="{{ route('admin.dashboard') }}" class="py-2 px-3 text-center bg-amber-500/20 text-amber-200 rounded-lg text-xs font-bold">
-                                        Admin Panel
-                                    </a>
-                                @else
-                                    <a href="{{ route('checkout.index') }}" class="py-2 px-3 text-center bg-white/15 hover:bg-white/20 rounded-lg text-xs font-semibold text-white">
-                                        Checkout
-                                    </a>
-                                @endif
+                                <a href="{{ route('checkout.index') }}" class="py-2 px-3 text-center bg-white/15 hover:bg-white/20 rounded-lg text-xs font-semibold text-white">
+                                    Checkout
+                                </a>
                             </div>
-                            <form method="POST" action="{{ Auth::user()->isCustomer() ? route('customer.logout') : route('admin.logout') }}">
+                            <form method="POST" action="{{ route('customer.logout') }}">
                                 @csrf
                                 <button type="submit" class="w-full mt-1 py-1.5 text-center text-xs text-rose-300 hover:text-rose-200 font-semibold cursor-pointer">
                                     Sign Out

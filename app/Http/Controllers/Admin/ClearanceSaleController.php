@@ -19,6 +19,8 @@ class ClearanceSaleController extends Controller
     {
         $search = trim((string) $request->input('search', ''));
 
+        ClearanceItem::syncFallbackProductsIfUnmanaged();
+
         $clearanceItems = ClearanceItem::ensureTableExists()
             ? ClearanceItem::with('product')
                 ->orderBy('display_order')
