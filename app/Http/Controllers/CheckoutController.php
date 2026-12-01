@@ -183,7 +183,7 @@ class CheckoutController extends Controller
             'items.*.id' => ['required'],
             'items.*.name' => ['required', 'string'],
             'items.*.price' => ['required', 'numeric', 'min:0'],
-            'items.*.quantity' => ['required', 'integer', 'min:1'],
+            'items.*.quantity' => ['required', 'integer', 'min:1', 'max:999'],
             'items.*.custom_size' => ['nullable', 'string'],
             'items.*.image' => ['nullable', 'string'],
 
@@ -230,7 +230,13 @@ class CheckoutController extends Controller
                     ? Product::with('clearanceItem')->find($productId)
                     : Product::find($productId))
                 : null;
-            $price = $product ? $product->effectivePrice() : max(0.0, (float) $item['price']);
+            if (! $product) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'One or more selected products are no longer available.',
+                ], 422);
+            }
+            $price = $product->effectivePrice();
             $subtotal += ($price * $qty);
 
             $itemsWithGst[] = [
@@ -385,6 +391,10 @@ class CheckoutController extends Controller
         // Send New Order Placed email once to info@menahem.co
         $this->orderEmailService->sendNewOrderAdminNotification($order);
 
+        if ($request->hasSession()) {
+            $request->session()->put("checkout_orders.{$order->order_number}", true);
+        }
+
         // 7. Initialize Razorpay Order (or Simulated Test Order when credentials are not configured)
         $razorpayOrder = $this->razorpayService->createOrder($order);
 
@@ -444,10 +454,33 @@ class CheckoutController extends Controller
 
         // Idempotency check: if already paid, do not re-process
         if ($order->isPaid()) {
+            if ($request->hasSession()) {
+                $request->session()->put("checkout_orders.{$order->order_number}", true);
+            }
+
             return response()->json([
                 'success' => true,
                 'redirect_url' => route('checkout.confirmation', ['orderNumber' => $order->order_number]),
             ]);
+        }
+
+        // Verify the payment order reference matches the order stored on our server
+        if (empty($order->razorpay_order_id) || ! hash_equals((string) $order->razorpay_order_id, $validated['razorpay_order_id'])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Payment order reference mismatch.',
+            ], 400);
+        }
+
+        $isSimulated = (bool) $order->is_simulated_payment
+            || str_starts_with((string) $validated['razorpay_order_id'], 'order_sim_')
+            || str_starts_with((string) $validated['razorpay_payment_id'], 'pay_sim_');
+
+        if ($isSimulated && ! $this->razorpayService->isSimulationAllowed()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Simulated payments are not permitted in this environment.',
+            ], 403);
         }
 
         // Verify Razorpay signature
@@ -469,13 +502,15 @@ class CheckoutController extends Controller
             ], 400);
         }
 
-        // Mark paid and process order within transaction
-        $isSimulated = (bool) $order->is_simulated_payment
-            || str_starts_with((string) $validated['razorpay_order_id'], 'order_sim_')
-            || str_starts_with((string) $validated['razorpay_payment_id'], 'pay_sim_');
-
+        // Mark paid and process order within transaction with row lock to prevent duplicate processing
         DB::transaction(function () use ($order, $validated, $isSimulated) {
-            $order->update([
+            $lockedOrder = Order::where('id', $order->id)->lockForUpdate()->firstOrFail();
+
+            if ($lockedOrder->isPaid()) {
+                return;
+            }
+
+            $lockedOrder->update([
                 'payment_status' => 'paid',
                 'order_status' => 'confirmed',
                 'is_simulated_payment' => $isSimulated,
@@ -486,19 +521,23 @@ class CheckoutController extends Controller
             ]);
 
             // Increment coupon usage
-            if ($order->coupon) {
-                $this->couponService->incrementUsage($order->coupon);
+            if ($lockedOrder->coupon) {
+                $this->couponService->incrementUsage($lockedOrder->coupon);
             }
 
             // Deduct stock safely with locking
-            $this->stockService->deductStockForOrder($order);
+            $this->stockService->deductStockForOrder($lockedOrder);
 
             // Generate GST Tax Invoice
-            $this->invoiceService->generateForOrder($order);
+            $this->invoiceService->generateForOrder($lockedOrder);
 
             // Record Unified Customer Lead
-            $this->leadService->recordLeadFromOrder($order);
+            $this->leadService->recordLeadFromOrder($lockedOrder);
         });
+
+        if ($request->hasSession()) {
+            $request->session()->put("checkout_orders.{$order->order_number}", true);
+        }
 
         return response()->json([
             'success' => true,
@@ -509,10 +548,22 @@ class CheckoutController extends Controller
     /**
      * Display Order Confirmation Page.
      */
-    public function confirmation(string $orderNumber): View
+    public function confirmation(Request $request, string $orderNumber): View
     {
         $content = require resource_path('content.php');
         $order = Order::where('order_number', $orderNumber)->with(['items', 'invoice'])->firstOrFail();
+        $user = Auth::user();
+
+        $hasSessionAccess = $request->hasSession() && $request->session()->has("checkout_orders.{$order->order_number}");
+        $ownsById = $user !== null && $order->user_id !== null && (int) $user->id === (int) $order->user_id;
+        $ownsByEmail = $user !== null
+            && ! empty($user->email)
+            && ! empty($order->customer_email)
+            && strcasecmp((string) $user->email, (string) $order->customer_email) === 0;
+
+        if (! $hasSessionAccess && ! $ownsById && ! $ownsByEmail && ! ($user?->isAdmin())) {
+            abort(403, 'Unauthorized access to order confirmation.');
+        }
 
         return view('checkout.confirmation', [
             'content' => $content,

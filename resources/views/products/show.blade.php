@@ -525,43 +525,45 @@
                             </div>
                         @endif
 
-                        <!-- Quantity Selector -->
-                        <div class="mt-6 flex items-center gap-4">
-                            <span class="text-xs font-bold text-[#2B3326] uppercase tracking-wider">Quantity</span>
-                            <div class="flex items-center rounded-md bg-white border border-neutral-200 p-1">
-                                <button
-                                    type="button"
-                                    @click="if(quantity > 1) quantity--"
-                                    class="w-8 h-8 rounded-sm flex items-center justify-center text-sm font-bold text-[#2B3326] hover:bg-neutral-100 transition-colors cursor-pointer"
-                                    aria-label="Decrease quantity"
-                                >
-                                    −
-                                </button>
-                                <span x-text="quantity" class="w-10 text-center text-sm font-bold text-[#2B3326]">1</span>
-                                <button
-                                    type="button"
-                                    @click="quantity++"
-                                    class="w-8 h-8 rounded-sm flex items-center justify-center text-sm font-bold text-[#2B3326] hover:bg-neutral-100 transition-colors cursor-pointer"
-                                    aria-label="Increase quantity"
-                                >
-                                    +
-                                </button>
+                        <!-- Quantity Selector & Live Total -->
+                        <div class="mt-6 pt-5 border-t border-neutral-200 flex flex-wrap items-center justify-between gap-4">
+                            <div class="flex items-center gap-3.5">
+                                <span class="text-xs font-bold text-[#2B3326] uppercase tracking-wider">Quantity</span>
+                                <div class="inline-flex items-center rounded-lg bg-[#FAF8F5] border border-neutral-200 p-1">
+                                    <button
+                                        type="button"
+                                        @click="if(quantity > 1) quantity--"
+                                        class="w-9 h-9 rounded-md flex items-center justify-center text-base font-bold text-[#2B3326] hover:bg-white hover:shadow-2xs transition-all cursor-pointer"
+                                        aria-label="Decrease quantity"
+                                    >
+                                        −
+                                    </button>
+                                    <span x-text="quantity" class="w-10 text-center text-sm font-bold text-[#2B3326]">1</span>
+                                    <button
+                                        type="button"
+                                        @click="quantity++"
+                                        class="w-9 h-9 rounded-md flex items-center justify-center text-base font-bold text-[#2B3326] hover:bg-white hover:shadow-2xs transition-all cursor-pointer"
+                                        aria-label="Increase quantity"
+                                    >
+                                        +
+                                    </button>
+                                </div>
                             </div>
-                            <span class="text-xs text-[#5C6654]">
-                                Total: <strong x-text="totalFormatted" class="text-[#2B3326] font-bold"></strong>
-                            </span>
+                            <div class="text-sm text-[#5C6654]">
+                                Total: <strong x-text="totalFormatted" class="text-base text-[#2B3326] font-extrabold"></strong>
+                            </div>
                         </div>
 
                         <!-- Primary Action Buttons -->
-                        <div class="mt-6 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 max-w-md">
+                        <div class="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-3.5 w-full">
                             <!-- Buy Now Button (Proceeds directly to Checkout) -->
                             <button
                                 type="button"
                                 @click="buyNow()"
                                 :disabled="buyingNow"
-                                class="flex-1 h-11 inline-flex items-center justify-center gap-2 px-5 rounded-lg bg-[#384230] hover:bg-[#2B3326] text-white text-[13px] font-semibold tracking-wide border border-transparent transition-colors shadow-xs cursor-pointer disabled:opacity-60"
+                                class="w-full min-h-[52px] inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-xl bg-[#384230] hover:bg-[#2B3326] text-white text-sm font-bold tracking-wide border border-transparent transition-all duration-200 shadow-sm hover:shadow-md active:scale-[0.99] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                             >
-                                <svg class="w-4 h-4 text-white shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <svg class="w-4 h-4 text-white shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/>
                                 </svg>
                                 <span x-text="buyingNow ? 'Proceeding...' : 'Buy Now'">Buy Now</span>
@@ -571,9 +573,9 @@
                             <button
                                 type="button"
                                 @click="addToBag()"
-                                class="flex-1 h-11 inline-flex items-center justify-center gap-2 px-5 rounded-lg bg-white hover:bg-[#F7F8F5] text-[#2B3326] border border-[#2B3326]/25 hover:border-[#2B3326] text-[13px] font-semibold tracking-wide transition-colors shadow-xs cursor-pointer"
+                                class="w-full min-h-[52px] inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-xl bg-[#FAF8F5] hover:bg-[#F0EDE6] text-[#2B3326] border-2 border-[#384230]/30 hover:border-[#384230] text-sm font-bold tracking-wide transition-all duration-200 shadow-xs hover:shadow-sm active:scale-[0.99] cursor-pointer"
                             >
-                                <svg class="w-4 h-4 text-[#2B3326] shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <svg class="w-4 h-4 text-[#2B3326] shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"/>
                                 </svg>
                                 <span>Add to Bag</span>

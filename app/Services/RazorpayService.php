@@ -42,9 +42,21 @@ class RazorpayService
     }
 
     /**
+     * Determine whether simulated test payments are permitted in the current environment.
+     */
+    public function isSimulationAllowed(): bool
+    {
+        if (app()->isProduction()) {
+            return false;
+        }
+
+        return empty($this->getKeyId()) || empty($this->getKeySecret());
+    }
+
+    /**
      * Create a Razorpay Order through Razorpay REST API v1.
      *
-     * @return array{success: bool, order_id?: string, amount?: int, currency?: string, error?: string}
+     * @return array{success: bool, order_id?: string, amount?: int, currency?: string, simulated?: bool, error?: string}
      */
     public function createOrder(Order $order): array
     {
@@ -52,7 +64,14 @@ class RazorpayService
         $keySecret = $this->getKeySecret();
 
         if (empty($keyId) || empty($keySecret)) {
-            // Test fallback simulation if credentials not yet configured
+            if (! $this->isSimulationAllowed()) {
+                return [
+                    'success' => false,
+                    'error' => 'Payment gateway is not configured for production.',
+                ];
+            }
+
+            // Test fallback simulation if credentials not yet configured in non-production
             $mockOrderId = 'order_sim_'.substr(md5($order->order_number.time()), 0, 14);
             $order->update(['razorpay_order_id' => $mockOrderId]);
 
@@ -118,13 +137,13 @@ class RazorpayService
     {
         $keySecret = $this->getKeySecret();
 
-        // In test simulation mode with placeholder keys
+        // Simulated payments are strictly restricted to non-production test mode without live keys
         if (str_starts_with($razorpayOrderId, 'order_sim_')) {
-            return true;
+            return $this->isSimulationAllowed();
         }
 
-        if (empty($keySecret)) {
-            return true;
+        if (empty($keySecret) || empty($signature)) {
+            return false;
         }
 
         $expectedSignature = hash_hmac('sha256', "{$razorpayOrderId}|{$razorpayPaymentId}", $keySecret);

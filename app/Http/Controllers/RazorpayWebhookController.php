@@ -52,20 +52,25 @@ class RazorpayWebhookController extends Controller
 
                 if ($order && ! $order->isPaid()) {
                     DB::transaction(function () use ($order, $razorpayPaymentId) {
-                        $order->update([
+                        $lockedOrder = Order::where('id', $order->id)->lockForUpdate()->first();
+                        if (! $lockedOrder || $lockedOrder->isPaid()) {
+                            return;
+                        }
+
+                        $lockedOrder->update([
                             'payment_status' => 'paid',
                             'order_status' => 'confirmed',
-                            'razorpay_payment_id' => $razorpayPaymentId ?: $order->razorpay_payment_id,
+                            'razorpay_payment_id' => $razorpayPaymentId ?: $lockedOrder->razorpay_payment_id,
                             'paid_at' => Carbon::now(),
                         ]);
 
-                        if ($order->coupon) {
-                            $order->coupon->increment('used_count');
+                        if ($lockedOrder->coupon) {
+                            $lockedOrder->coupon->increment('used_count');
                         }
 
-                        $this->stockService->deductStockForOrder($order);
-                        $this->invoiceService->generateForOrder($order);
-                        $this->leadService->recordLeadFromOrder($order);
+                        $this->stockService->deductStockForOrder($lockedOrder);
+                        $this->invoiceService->generateForOrder($lockedOrder);
+                        $this->leadService->recordLeadFromOrder($lockedOrder);
                     });
                 }
             }

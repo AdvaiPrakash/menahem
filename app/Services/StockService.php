@@ -27,6 +27,8 @@ class StockService
             $qty = (int) ($item['quantity'] ?? 1);
 
             if (! $productId) {
+                $errors[] = 'One or more selected products are invalid.';
+
                 continue;
             }
 

@@ -93,7 +93,7 @@ class FiveFixesVerificationTest extends TestCase
         $detail->assertOk();
         $detail->assertSee('menahem_buy_now', false);
         $detail->assertSee('mode=buy_now', false);
-        $detail->assertSee('h-11 inline-flex items-center justify-center', false);
+        $detail->assertSee('min-h-[52px] inline-flex items-center justify-center', false);
 
         // Checkout page supports separate buy_now vs cart modes
         $checkout = $this->get(route('checkout.index', ['mode' => 'buy_now']));
