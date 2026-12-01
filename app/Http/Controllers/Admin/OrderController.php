@@ -4,12 +4,15 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Order;
+use App\Models\StockMovement;
 use App\Services\AdminLiveDataService;
 use App\Services\InvoiceService;
 use App\Services\OrderEmailService;
+use App\Services\StockService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class OrderController extends Controller
@@ -17,7 +20,8 @@ class OrderController extends Controller
     public function __construct(
         protected InvoiceService $invoiceService,
         protected AdminLiveDataService $liveDataService,
-        protected OrderEmailService $orderEmailService
+        protected OrderEmailService $orderEmailService,
+        protected StockService $stockService
     ) {}
 
     /**
@@ -54,23 +58,40 @@ class OrderController extends Controller
 
         $previousOrderStatus = (string) $order->order_status;
 
-        $order->order_status = $validated['order_status'];
-        $order->payment_status = $validated['payment_status'];
+        DB::transaction(function () use ($order, $validated, &$previousOrderStatus): void {
+            $lockedOrder = Order::where('id', $order->id)->lockForUpdate()->firstOrFail();
+            $previousOrderStatus = (string) $lockedOrder->order_status;
 
-        if ($validated['payment_status'] === 'paid' && ! $order->paid_at) {
-            $order->paid_at = now();
-        }
+            $lockedOrder->order_status = $validated['order_status'];
+            $lockedOrder->payment_status = $validated['payment_status'];
 
-        if (isset($validated['notes'])) {
-            $order->notes = $validated['notes'];
-        }
+            if ($validated['payment_status'] === 'paid' && ! $lockedOrder->paid_at) {
+                $lockedOrder->paid_at = now();
+            }
 
-        $order->save();
+            if (isset($validated['notes'])) {
+                $lockedOrder->notes = $validated['notes'];
+            }
 
-        // Auto-generate invoice if order is marked paid and doesn't have an invoice yet
-        if ($order->payment_status === 'paid' && ! $order->invoice) {
-            $this->invoiceService->generateForOrder($order);
-        }
+            $lockedOrder->save();
+
+            // Auto-generate invoice if order is marked paid and doesn't have an invoice yet
+            if ($lockedOrder->payment_status === 'paid') {
+                $this->invoiceService->generateForOrder($lockedOrder);
+            }
+
+            // Keep stock synchronized when payment is marked paid or order is cancelled/refunded
+            if ($lockedOrder->payment_status === 'paid' && $lockedOrder->order_status !== 'cancelled') {
+                $this->stockService->deductStockForOrder($lockedOrder);
+            } elseif (
+                ($lockedOrder->order_status === 'cancelled' || $lockedOrder->payment_status === 'refunded')
+                && StockMovement::where('order_id', $lockedOrder->id)->where('movement_type', 'sold')->exists()
+            ) {
+                $this->stockService->restoreStockForOrder($lockedOrder, "Order #{$lockedOrder->order_number} cancelled from Admin");
+            }
+        });
+
+        $order->refresh();
 
         // Send fulfillment status email to customer only when order_status changed
         if ($previousOrderStatus !== (string) $order->order_status) {

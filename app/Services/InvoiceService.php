@@ -7,6 +7,7 @@ use App\Models\Order;
 use App\Models\Setting;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
@@ -20,16 +21,15 @@ class InvoiceService
      */
     public function generateForOrder(Order $order): Invoice
     {
-        // Check if invoice already exists
-        if ($order->invoice) {
-            return $order->invoice;
+        // Check DB directly (not just cached relation) to prevent duplicate invoices
+        $existing = Invoice::where('order_id', $order->id)->first();
+        if ($existing) {
+            $order->setRelation('invoice', $existing);
+
+            return $existing;
         }
 
         $year = Carbon::now()->year;
-        $count = Invoice::whereYear('created_at', $year)->count() + 1;
-        $invoiceNumber = sprintf('INV-%d-%05d', $year, $count);
-        $pdfToken = Str::random(48);
-
         $officialAddress = "Karunya,\nNo. 52/1307, St. James Road,\nThykoodam, Kochi,\nErnakulam, Kerala.\nKochi 682019, Kerala, India.";
 
         $sellerName = Setting::get('seller_name', 'MENAHEM') ?: 'MENAHEM';
@@ -40,40 +40,74 @@ class InvoiceService
         $sellerPhone = Setting::get('seller_phone', '+91 8129 4620 45') ?: '+91 8129 4620 45';
         $sellerEmail = Setting::get('seller_email', 'info@menahem.co.in') ?: 'info@menahem.co.in';
 
-        $invoice = Invoice::create([
-            'order_id' => $order->id,
-            'invoice_number' => $invoiceNumber,
-            'invoice_date' => Carbon::now()->toDateString(),
-            'user_id' => $order->user_id,
-            'customer_type' => $order->customer_type,
-            'customer_name' => $order->customer_name,
-            'customer_email' => $order->customer_email,
-            'customer_phone' => $order->customer_phone,
-            'shipping_address' => $order->shipping_address,
-            'billing_address' => $order->billing_address ?: $order->shipping_address,
-            'customer_gstin' => $order->customer_gstin,
-            'seller_name' => $sellerName,
-            'seller_gstin' => $sellerGstin,
-            'seller_address' => $sellerAddress,
-            'seller_state' => $sellerState,
-            'seller_state_code' => $sellerStateCode,
-            'seller_phone' => $sellerPhone,
-            'seller_email' => $sellerEmail,
-            'subtotal' => $order->subtotal,
-            'discount' => $order->discount_amount,
-            'taxable_amount' => $order->taxable_amount,
-            'cgst_amount' => $order->cgst_amount,
-            'sgst_amount' => $order->sgst_amount,
-            'igst_amount' => $order->igst_amount,
-            'shipping_charges' => $order->shipping_fee,
-            'gateway_charges' => $order->gateway_fee,
-            'grand_total' => $order->grand_total,
-            'amount_paid' => $order->grand_total,
-            'payment_method' => $order->payment_method ?: 'Razorpay',
-            'payment_reference' => $order->razorpay_payment_id ?: $order->order_number,
-            'payment_status' => 'paid',
-            'pdf_token' => $pdfToken,
-        ]);
+        $createdNow = false;
+        $invoice = DB::transaction(function () use (
+            $order,
+            $year,
+            $sellerName,
+            $sellerGstin,
+            $sellerAddress,
+            $sellerState,
+            $sellerStateCode,
+            $sellerPhone,
+            $sellerEmail,
+            &$createdNow
+        ): Invoice {
+            $lockedExisting = Invoice::where('order_id', $order->id)->lockForUpdate()->first();
+            if ($lockedExisting) {
+                return $lockedExisting;
+            }
+
+            $seq = Invoice::whereYear('created_at', $year)->count() + 1;
+            do {
+                $invoiceNumber = sprintf('INV-%d-%05d', $year, $seq);
+                $seq++;
+            } while (Invoice::where('invoice_number', $invoiceNumber)->exists());
+
+            $createdNow = true;
+
+            return Invoice::create([
+                'order_id' => $order->id,
+                'invoice_number' => $invoiceNumber,
+                'invoice_date' => Carbon::now()->toDateString(),
+                'user_id' => $order->user_id,
+                'customer_type' => $order->customer_type,
+                'customer_name' => $order->customer_name,
+                'customer_email' => $order->customer_email,
+                'customer_phone' => $order->customer_phone,
+                'shipping_address' => $order->shipping_address,
+                'billing_address' => $order->billing_address ?: $order->shipping_address,
+                'customer_gstin' => $order->customer_gstin,
+                'seller_name' => $sellerName,
+                'seller_gstin' => $sellerGstin,
+                'seller_address' => $sellerAddress,
+                'seller_state' => $sellerState,
+                'seller_state_code' => $sellerStateCode,
+                'seller_phone' => $sellerPhone,
+                'seller_email' => $sellerEmail,
+                'subtotal' => (float) ($order->subtotal ?? 0),
+                'discount' => (float) ($order->discount_amount ?? 0),
+                'taxable_amount' => (float) ($order->taxable_amount ?? 0),
+                'cgst_amount' => (float) ($order->cgst_amount ?? 0),
+                'sgst_amount' => (float) ($order->sgst_amount ?? 0),
+                'igst_amount' => (float) ($order->igst_amount ?? 0),
+                'shipping_charges' => (float) ($order->shipping_fee ?? 0),
+                'gateway_charges' => (float) ($order->gateway_fee ?? 0),
+                'grand_total' => (float) ($order->grand_total ?? 0),
+                'amount_paid' => (float) ($order->grand_total ?? 0),
+                'payment_method' => $order->payment_method ?: 'Razorpay',
+                'payment_reference' => $order->razorpay_payment_id ?: $order->order_number,
+                'payment_status' => 'paid',
+                'pdf_token' => Str::random(48),
+            ]);
+        });
+
+        $order->setRelation('invoice', $invoice);
+        if (! $createdNow) {
+            return $invoice;
+        }
+
+        $invoiceNumber = $invoice->invoice_number;
 
         // Generate and save PDF
         $pdfOutput = null;

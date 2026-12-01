@@ -63,6 +63,7 @@
             // UI & Payment State
             isProcessing: false,
             errorMessage: '',
+            checkoutIdempotencyKey: 'chk_' + Date.now() + '_' + Math.random().toString(36).substring(2, 10),
             showSimulatedModal: false,
             simulatedMethod: 'UPI',
             simulatedOrderData: null,
@@ -384,7 +385,8 @@
                         billing_city: this.billingCity,
                         billing_state: this.billingState,
                         billing_pin_code: this.billingPin,
-                        coupon_code: this.couponApplied ? this.couponCode : null
+                        coupon_code: this.couponApplied ? this.couponCode : null,
+                        idempotency_key: this.checkoutIdempotencyKey
                     })
                 })
                 .then(r => r.json())

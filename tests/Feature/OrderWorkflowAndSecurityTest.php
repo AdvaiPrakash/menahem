@@ -9,7 +9,11 @@ use App\Models\Invoice;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\Setting;
+use App\Models\StockMovement;
 use App\Models\User;
+use App\Services\InvoiceService;
+use App\Services\RazorpayService;
+use App\Services\StockService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
@@ -348,5 +352,337 @@ class OrderWorkflowAndSecurityTest extends TestCase
         } finally {
             app()->instance('env', $originalEnv);
         }
+    }
+
+    public function test_stock_deduction_and_restoration_are_idempotent_across_admin_cancellation(): void
+    {
+        Mail::fake();
+        Storage::fake('public');
+
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $product = Product::create([
+            'name' => 'Handloom Cushion Cover',
+            'slug' => 'handloom-cushion-cover',
+            'category' => 'Cushions',
+            'category_slug' => 'cushions',
+            'price' => '₹500',
+            'numeric_price' => 500,
+            'gst_rate' => 5.00,
+            'stock_quantity' => 10,
+            'in_stock' => true,
+        ]);
+
+        $order = Order::create([
+            'order_number' => 'ORD-STOCK-001',
+            'customer_type' => 'guest',
+            'customer_name' => 'Kiran Nair',
+            'customer_email' => 'kiran@example.com',
+            'customer_phone' => '+919820000301',
+            'shipping_address' => ['full_name' => 'Kiran Nair', 'address_line1' => '1 MG Rd', 'city' => 'Kochi', 'state' => 'Kerala', 'pin_code' => '682019'],
+            'billing_address' => ['full_name' => 'Kiran Nair', 'address_line1' => '1 MG Rd', 'city' => 'Kochi', 'state' => 'Kerala', 'pin_code' => '682019'],
+            'subtotal' => 1500,
+            'grand_total' => 1500,
+            'payment_status' => 'pending',
+            'order_status' => 'placed',
+            'payment_method' => 'Simulated Test Payment',
+        ]);
+
+        $order->items()->create([
+            'product_id' => $product->id,
+            'product_name' => $product->name,
+            'unit_price' => 500,
+            'quantity' => 3,
+            'taxable_value' => 1428.57,
+            'gst_rate' => 5.00,
+            'total_amount' => 1500,
+        ]);
+
+        // Marking paid from Admin deducts stock once; repeating deductStockForOrder does not double-deduct
+        $this->actingAs($admin)->patch(route('admin.orders.status', $order), [
+            'order_status' => 'confirmed',
+            'payment_status' => 'paid',
+        ])->assertRedirect();
+
+        app(StockService::class)->deductStockForOrder($order->fresh());
+
+        $this->assertSame(7, $product->fresh()->stock_quantity);
+        $this->assertSame(1, StockMovement::where('order_id', $order->id)->where('movement_type', 'sold')->count());
+
+        // Cancelling from Admin Order page restores stock once; repeating restoreStockForOrder does not double-restore
+        $this->actingAs($admin)->patch(route('admin.orders.status', $order), [
+            'order_status' => 'cancelled',
+            'payment_status' => 'refunded',
+        ])->assertRedirect();
+
+        app(StockService::class)->restoreStockForOrder($order->fresh(), 'Duplicate call check');
+
+        $this->assertSame(10, $product->fresh()->stock_quantity);
+        $this->assertSame(1, StockMovement::where('order_id', $order->id)->where('movement_type', 'order_cancelled')->count());
+    }
+
+    public function test_invoice_generation_prevents_duplicates_even_with_stale_order_model(): void
+    {
+        Mail::fake();
+        Storage::fake('public');
+
+        $order = Order::create([
+            'order_number' => 'ORD-INV-DUP-01',
+            'customer_type' => 'guest',
+            'customer_name' => 'Meera Nair',
+            'customer_email' => 'meera@example.com',
+            'customer_phone' => '+919820000302',
+            'shipping_address' => ['full_name' => 'Meera Nair', 'address_line1' => '2 MG Rd', 'city' => 'Kochi', 'state' => 'Kerala', 'pin_code' => '682019'],
+            'billing_address' => ['full_name' => 'Meera Nair', 'address_line1' => '2 MG Rd', 'city' => 'Kochi', 'state' => 'Kerala', 'pin_code' => '682019'],
+            'subtotal' => 1000,
+            'grand_total' => 1000,
+            'payment_status' => 'paid',
+            'order_status' => 'confirmed',
+            'payment_method' => 'Simulated Test Payment',
+        ]);
+
+        $invoiceService = app(InvoiceService::class);
+        $first = $invoiceService->generateForOrder($order);
+        $second = $invoiceService->generateForOrder(Order::findOrFail($order->id));
+
+        $this->assertSame($first->id, $second->id);
+        $this->assertSame(1, Invoice::where('order_id', $order->id)->count());
+    }
+
+    public function test_razorpay_webhook_validates_signature_and_amount_and_processes_idempotently(): void
+    {
+        Mail::fake();
+        Storage::fake('public');
+        Setting::set('razorpay_webhook_secret', 'whsec_test_secret_123');
+
+        $product = Product::create([
+            'name' => 'Webhook Linen Drape',
+            'slug' => 'webhook-linen-drape',
+            'category' => 'Curtains',
+            'category_slug' => 'curtains',
+            'price' => '₹1,200',
+            'numeric_price' => 1200,
+            'gst_rate' => 5.00,
+            'stock_quantity' => 8,
+            'in_stock' => true,
+        ]);
+
+        $order = Order::create([
+            'order_number' => 'ORD-WH-001',
+            'customer_type' => 'guest',
+            'customer_name' => 'Arjun Menon',
+            'customer_email' => 'arjun@example.com',
+            'customer_phone' => '+919820000303',
+            'shipping_address' => ['full_name' => 'Arjun Menon', 'address_line1' => '3 MG Rd', 'city' => 'Kochi', 'state' => 'Kerala', 'pin_code' => '682019'],
+            'billing_address' => ['full_name' => 'Arjun Menon', 'address_line1' => '3 MG Rd', 'city' => 'Kochi', 'state' => 'Kerala', 'pin_code' => '682019'],
+            'subtotal' => 1200,
+            'grand_total' => 1200,
+            'currency' => 'INR',
+            'payment_status' => 'pending',
+            'order_status' => 'placed',
+            'payment_method' => 'Razorpay',
+            'razorpay_order_id' => 'order_rzp_live_001',
+        ]);
+
+        $order->items()->create([
+            'product_id' => $product->id,
+            'product_name' => $product->name,
+            'unit_price' => 1200,
+            'quantity' => 1,
+            'taxable_value' => 1142.86,
+            'gst_rate' => 5.00,
+            'total_amount' => 1200,
+        ]);
+
+        // 1. Invalid signature is rejected
+        $this->postJson(route('webhooks.razorpay'), ['event' => 'payment.captured'], [
+            'X-Razorpay-Signature' => 'invalid_sig',
+        ])->assertStatus(400);
+
+        // 2. Valid signature with underpaid amount is rejected
+        $underpaidPayload = json_encode([
+            'event' => 'payment.captured',
+            'payload' => [
+                'payment' => [
+                    'entity' => [
+                        'id' => 'pay_rzp_underpaid',
+                        'order_id' => 'order_rzp_live_001',
+                        'amount' => 100,
+                        'currency' => 'INR',
+                    ],
+                ],
+            ],
+        ], JSON_THROW_ON_ERROR);
+        $underpaidSig = hash_hmac('sha256', $underpaidPayload, 'whsec_test_secret_123');
+
+        $this->call('POST', route('webhooks.razorpay'), [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_RAZORPAY_SIGNATURE' => $underpaidSig,
+        ], $underpaidPayload)->assertStatus(400);
+        $this->assertSame('pending', $order->fresh()->payment_status);
+
+        // 3. Valid signature and exact amount marks order paid idempotently
+        $validPayload = json_encode([
+            'event' => 'payment.captured',
+            'payload' => [
+                'payment' => [
+                    'entity' => [
+                        'id' => 'pay_rzp_valid_001',
+                        'order_id' => 'order_rzp_live_001',
+                        'amount' => 120000,
+                        'currency' => 'INR',
+                    ],
+                ],
+            ],
+        ], JSON_THROW_ON_ERROR);
+        $validSig = hash_hmac('sha256', $validPayload, 'whsec_test_secret_123');
+
+        $this->call('POST', route('webhooks.razorpay'), [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_RAZORPAY_SIGNATURE' => $validSig,
+        ], $validPayload)->assertOk();
+
+        $this->call('POST', route('webhooks.razorpay'), [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_RAZORPAY_SIGNATURE' => $validSig,
+        ], $validPayload)->assertOk();
+
+        $this->assertSame('paid', $order->fresh()->payment_status);
+        $this->assertSame('confirmed', $order->fresh()->order_status);
+        $this->assertSame(7, $product->fresh()->stock_quantity);
+        $this->assertSame(1, Invoice::where('order_id', $order->id)->count());
+    }
+
+    public function test_tailwind_build_manifest_and_laravel_writable_directories_exist(): void
+    {
+        $manifestPath = public_path('build/manifest.json');
+        $this->assertFileExists($manifestPath);
+
+        $manifest = json_decode((string) file_get_contents($manifestPath), true, 512, JSON_THROW_ON_ERROR);
+        $this->assertArrayHasKey('resources/css/app.css', $manifest);
+        $cssPath = public_path('build/'.$manifest['resources/css/app.css']['file']);
+        $this->assertFileExists($cssPath);
+        $this->assertStringContainsString('52px', (string) file_get_contents($cssPath));
+
+        foreach ([
+            storage_path('logs'),
+            storage_path('framework/cache'),
+            storage_path('framework/views'),
+            base_path('bootstrap/cache'),
+        ] as $dir) {
+            $this->assertDirectoryExists($dir);
+            $this->assertTrue(is_writable($dir), "Expected directory to be writable: {$dir}");
+        }
+    }
+
+    public function test_razorpay_configuration_uses_config_respects_disabled_state_and_never_exposes_secrets(): void
+    {
+        config([
+            'services.razorpay.key_id' => 'rzp_test_cfg_key',
+            'services.razorpay.key_secret' => 'rzp_test_cfg_secret',
+            'services.razorpay.webhook_secret' => 'rzp_test_wh_secret',
+        ]);
+
+        $service = app(RazorpayService::class);
+        $this->assertSame('rzp_test_cfg_key', $service->getKeyId());
+        $this->assertSame('rzp_test_cfg_secret', $service->getKeySecret());
+        $this->assertSame('rzp_test_wh_secret', $service->getWebhookSecret());
+
+        Setting::set('razorpay_status', 'disabled');
+        $order = new Order(['order_number' => 'ORD-DIS-01', 'grand_total' => 500]);
+        $res = $service->createOrder($order);
+        $this->assertFalse($res['success']);
+        $this->assertStringContainsString('disabled', (string) ($res['error'] ?? ''));
+
+        // Checkout page & create-order never leak key_secret or webhook_secret
+        Setting::set('razorpay_status', 'enabled');
+        $checkoutHtml = $this->get(route('checkout.index'))->assertOk()->getContent();
+        $this->assertStringNotContainsString('rzp_test_cfg_secret', $checkoutHtml);
+        $this->assertStringNotContainsString('rzp_test_wh_secret', $checkoutHtml);
+    }
+
+    public function test_repeated_checkout_and_admin_status_updates_never_create_duplicate_orders(): void
+    {
+        Mail::fake();
+        Storage::fake('public');
+
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $product = Product::create([
+            'name' => 'Single Record Linen Runner',
+            'slug' => 'single-record-linen-runner',
+            'category' => 'Table Decor',
+            'category_slug' => 'table-decor',
+            'price' => '₹1,200',
+            'numeric_price' => 1200,
+            'gst_rate' => 5.00,
+            'stock_quantity' => 10,
+            'in_stock' => true,
+        ]);
+
+        $payload = [
+            'items' => [
+                ['id' => $product->id, 'name' => $product->name, 'price' => 1200, 'quantity' => 1],
+            ],
+            'customer_name' => 'Sneha Nair',
+            'customer_email' => 'sneha@example.com',
+            'customer_phone' => '+919820000404',
+            'shipping_address_line1' => '25 Marine Drive',
+            'shipping_city' => 'Kochi',
+            'shipping_state' => 'Kerala',
+            'shipping_pin_code' => '682019',
+            'idempotency_key' => 'chk_test_retry_001',
+        ];
+
+        // 1. Customer clicks Pay Now, cancels/retries -> must reuse exact same Order ID & order_number
+        $firstCreate = $this->postJson(route('checkout.create-order'), $payload)->assertOk();
+        $secondCreate = $this->postJson(route('checkout.create-order'), $payload)->assertOk();
+
+        $this->assertSame($firstCreate->json('order_id'), $secondCreate->json('order_id'));
+        $this->assertSame($firstCreate->json('order_number'), $secondCreate->json('order_number'));
+        $this->assertSame($firstCreate->json('razorpay_order_id'), $secondCreate->json('razorpay_order_id'));
+        $this->assertSame(1, Order::count());
+
+        $order = Order::firstOrFail();
+        $originalOrderId = $order->id;
+        $originalOrderNumber = $order->order_number;
+
+        // 2. Admin changes payment status Pending -> Paid, then cycles through full order status lifecycle (with retries)
+        $transitions = [
+            ['order_status' => 'placed', 'payment_status' => 'paid'],
+            ['order_status' => 'confirmed', 'payment_status' => 'paid'],
+            ['order_status' => 'confirmed', 'payment_status' => 'paid'],
+            ['order_status' => 'processing', 'payment_status' => 'paid'],
+            ['order_status' => 'shipped', 'payment_status' => 'paid'],
+            ['order_status' => 'delivered', 'payment_status' => 'paid'],
+            ['order_status' => 'delivered', 'payment_status' => 'paid'],
+        ];
+
+        foreach ($transitions as $step) {
+            $this->actingAs($admin)
+                ->patch(route('admin.orders.status', $order), $step)
+                ->assertRedirect();
+
+            $this->assertSame(1, Order::count());
+            $fresh = Order::firstOrFail();
+            $this->assertSame($originalOrderId, $fresh->id);
+            $this->assertSame($originalOrderNumber, $fresh->order_number);
+            $this->assertSame($step['order_status'], $fresh->order_status);
+            $this->assertSame($step['payment_status'], $fresh->payment_status);
+        }
+
+        // 3. Verify Order Management, Dashboard Overview, and Accounts show exactly 1 record and accurate totals
+        $this->assertSame(1, Invoice::where('order_id', $originalOrderId)->count());
+        $this->assertSame(9, $product->fresh()->stock_quantity);
+
+        $this->actingAs($admin)->get(route('admin.dashboard'))
+            ->assertOk()
+            ->assertSee($originalOrderNumber);
+
+        $this->actingAs($admin)->get(route('admin.orders.index'))
+            ->assertOk()
+            ->assertSee($originalOrderNumber);
+
+        $this->actingAs($admin)->get(route('admin.accounts.index'))
+            ->assertOk()
+            ->assertSee($originalOrderNumber);
     }
 }

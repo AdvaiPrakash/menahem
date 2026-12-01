@@ -10,19 +10,29 @@ use Illuminate\Support\Facades\Log;
 class RazorpayService
 {
     /**
-     * Get Razorpay Key ID from database settings or environment.
+     * Get Razorpay Key ID from database settings or config.
      */
     public function getKeyId(): string
     {
-        return Setting::get('razorpay_key_id') ?: env('RAZORPAY_KEY_ID', '');
+        return (string) (Setting::get('razorpay_key_id') ?: config('services.razorpay.key_id', ''));
     }
 
     /**
-     * Get Razorpay Key Secret from database settings or environment.
+     * Get Razorpay Key Secret from database settings or config.
      */
     public function getKeySecret(): string
     {
-        return Setting::get('razorpay_key_secret') ?: env('RAZORPAY_KEY_SECRET', '');
+        return (string) (Setting::get('razorpay_key_secret') ?: config('services.razorpay.key_secret', ''));
+    }
+
+    /**
+     * Get Razorpay Webhook Secret from database settings, config, or key secret fallback.
+     */
+    public function getWebhookSecret(): string
+    {
+        $configured = Setting::get('razorpay_webhook_secret') ?: config('services.razorpay.webhook_secret', '');
+
+        return (string) ($configured ?: $this->getKeySecret());
     }
 
     /**
@@ -60,6 +70,13 @@ class RazorpayService
      */
     public function createOrder(Order $order): array
     {
+        if (! $this->isEnabled()) {
+            return [
+                'success' => false,
+                'error' => 'Online payment gateway is currently disabled.',
+            ];
+        }
+
         $keyId = $this->getKeyId();
         $keySecret = $this->getKeySecret();
 
@@ -125,7 +142,7 @@ class RazorpayService
 
             return [
                 'success' => false,
-                'error' => 'Unable to connect to payment gateway: '.$e->getMessage(),
+                'error' => 'Unable to connect to payment gateway. Please try again.',
             ];
         }
     }
@@ -156,7 +173,7 @@ class RazorpayService
      */
     public function verifyWebhookSignature(string $rawPayload, string $signature, ?string $webhookSecret = null): bool
     {
-        $secret = $webhookSecret ?: Setting::get('razorpay_webhook_secret', $this->getKeySecret());
+        $secret = $webhookSecret ?: $this->getWebhookSecret();
 
         if (empty($secret) || empty($signature)) {
             return false;

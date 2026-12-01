@@ -63,6 +63,10 @@ class StockService
     public function deductStockForOrder(Order $order): void
     {
         DB::transaction(function () use ($order) {
+            if (StockMovement::where('order_id', $order->id)->where('movement_type', 'sold')->exists()) {
+                return;
+            }
+
             foreach ($order->items as $item) {
                 if (! $item->product_id) {
                     continue;
@@ -105,6 +109,10 @@ class StockService
     public function restoreStockForOrder(Order $order, string $reason = 'Order cancelled'): void
     {
         DB::transaction(function () use ($order, $reason) {
+            if (StockMovement::where('order_id', $order->id)->where('movement_type', 'order_cancelled')->exists()) {
+                return;
+            }
+
             foreach ($order->items as $item) {
                 if (! $item->product_id) {
                     continue;

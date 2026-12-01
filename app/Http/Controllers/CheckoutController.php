@@ -21,6 +21,7 @@ use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
@@ -206,6 +207,7 @@ class CheckoutController extends Controller
             'billing_pin_code' => ['nullable', 'string', 'max:20'],
 
             'coupon_code' => ['nullable', 'string'],
+            'idempotency_key' => ['nullable', 'string', 'max:100'],
         ], [
             'shipping_pin_code.regex' => 'Please enter a valid 6-digit Indian delivery PIN code.',
         ]);
@@ -323,80 +325,170 @@ class CheckoutController extends Controller
             $customerType = $user->google_id ? 'google' : 'registered';
         }
 
-        $orderNumber = 'ORD-'.Carbon::now()->format('Ymd').'-'.strtoupper(Str::random(6));
+        // Build a deterministic fingerprint for this checkout attempt to prevent duplicate pending orders
+        $normalizedEmail = strtolower(trim($validated['customer_email']));
+        $fingerprintPayload = [
+            'user_id' => $user?->id,
+            'email' => $normalizedEmail,
+            'phone' => trim($validated['customer_phone']),
+            'pin' => $validated['shipping_pin_code'],
+            'coupon' => $coupon?->code,
+            'grand_total' => $calc['grand_total'],
+            'items' => collect($calc['items'])->map(static fn (array $i): array => [
+                'id' => $i['id'] ?? null,
+                'qty' => $i['quantity'],
+                'price' => $i['price'],
+                'custom_size' => $i['custom_size'] ?? null,
+            ])->values()->all(),
+        ];
+        $fingerprint = hash('sha256', json_encode($fingerprintPayload, JSON_THROW_ON_ERROR));
+        $idempotencyKey = trim((string) ($validated['idempotency_key'] ?? ''));
+        $sessionId = $request->hasSession() ? $request->session()->getId() : 'stateless';
+        $dedupeCacheKey = $idempotencyKey !== ''
+            ? "checkout_idemp:{$idempotencyKey}:{$fingerprint}"
+            : "checkout_fp:{$sessionId}:{$fingerprint}";
 
-        // 6. Persist Order in Pending status inside transaction
-        $order = DB::transaction(function () use (
-            $orderNumber,
+        // 6. Reuse an existing recent pending order for the exact same checkout attempt, or create one atomically
+        $lock = Cache::lock("lock:{$dedupeCacheKey}", 10);
+        $createdNewOrder = false;
+
+        $order = $lock->block(5, function () use (
+            $dedupeCacheKey,
             $user,
             $customerType,
             $validated,
+            $normalizedEmail,
             $shippingAddress,
             $billingAddress,
             $calc,
-            $coupon
-        ) {
-            $order = Order::create([
-                'order_number' => $orderNumber,
-                'user_id' => $user?->id,
-                'customer_type' => $customerType,
-                'customer_name' => $validated['customer_name'],
-                'customer_email' => strtolower(trim($validated['customer_email'])),
-                'customer_phone' => $validated['customer_phone'],
-                'shipping_address' => $shippingAddress,
-                'billing_address' => $billingAddress,
-                'customer_gstin' => null,
-                'subtotal' => $calc['subtotal'],
-                'coupon_id' => $coupon?->id,
-                'coupon_code' => $coupon?->code,
-                'discount_amount' => $calc['discount'],
-                'taxable_amount' => $calc['taxable_amount'],
-                'cgst_amount' => $calc['cgst_amount'],
-                'sgst_amount' => $calc['sgst_amount'],
-                'igst_amount' => $calc['igst_amount'],
-                'total_tax' => $calc['total_tax'],
-                'shipping_fee' => $calc['shipping_fee'],
-                'gateway_fee' => $calc['gateway_fee'],
-                'grand_total' => $calc['grand_total'],
-                'currency' => 'INR',
-                'payment_status' => 'pending',
-                'order_status' => 'placed',
-                'payment_method' => 'Razorpay',
-            ]);
-
-            foreach ($calc['items'] as $itemData) {
-                OrderItem::create([
-                    'order_id' => $order->id,
-                    'product_id' => $itemData['id'] ?? null,
-                    'product_name' => $itemData['name'],
-                    'sku' => $itemData['sku'] ?? null,
-                    'hsn_code' => $itemData['hsn_code'] ?? '6304',
-                    'unit_price' => $itemData['price'],
-                    'quantity' => $itemData['quantity'],
-                    'discount' => $itemData['discount'] ?? 0,
-                    'taxable_value' => $itemData['taxable_value'],
-                    'gst_rate' => $itemData['gst_rate'],
-                    'cgst_amount' => $itemData['cgst_amount'],
-                    'sgst_amount' => $itemData['sgst_amount'],
-                    'igst_amount' => $itemData['igst_amount'],
-                    'total_amount' => $itemData['total_amount'],
-                    'custom_size' => $itemData['custom_size'] ?? null,
-                    'image' => $itemData['image'] ?? null,
-                ]);
+            $coupon,
+            &$createdNewOrder
+        ): Order {
+            $existingOrderId = Cache::get($dedupeCacheKey);
+            if ($existingOrderId) {
+                $existingOrder = Order::find($existingOrderId);
+                if ($existingOrder && $existingOrder->payment_status === 'pending' && $existingOrder->order_status === 'placed') {
+                    return $existingOrder;
+                }
             }
 
-            return $order;
+            $recentDuplicate = Order::query()
+                ->where('customer_email', $normalizedEmail)
+                ->where('payment_status', 'pending')
+                ->where('order_status', 'placed')
+                ->where('grand_total', $calc['grand_total'])
+                ->where('created_at', '>=', Carbon::now()->subMinutes(10))
+                ->latest('id')
+                ->first();
+
+            if ($recentDuplicate && $recentDuplicate->items()->count() === count($calc['items'])) {
+                Cache::put($dedupeCacheKey, $recentDuplicate->id, now()->addMinutes(15));
+
+                return $recentDuplicate;
+            }
+
+            $orderNumber = 'ORD-'.Carbon::now()->format('Ymd').'-'.strtoupper(Str::random(6));
+
+            $created = DB::transaction(function () use (
+                $orderNumber,
+                $user,
+                $customerType,
+                $validated,
+                $normalizedEmail,
+                $shippingAddress,
+                $billingAddress,
+                $calc,
+                $coupon
+            ) {
+                $order = Order::create([
+                    'order_number' => $orderNumber,
+                    'user_id' => $user?->id,
+                    'customer_type' => $customerType,
+                    'customer_name' => $validated['customer_name'],
+                    'customer_email' => $normalizedEmail,
+                    'customer_phone' => $validated['customer_phone'],
+                    'shipping_address' => $shippingAddress,
+                    'billing_address' => $billingAddress,
+                    'customer_gstin' => null,
+                    'subtotal' => $calc['subtotal'],
+                    'coupon_id' => $coupon?->id,
+                    'coupon_code' => $coupon?->code,
+                    'discount_amount' => $calc['discount'],
+                    'taxable_amount' => $calc['taxable_amount'],
+                    'cgst_amount' => $calc['cgst_amount'],
+                    'sgst_amount' => $calc['sgst_amount'],
+                    'igst_amount' => $calc['igst_amount'],
+                    'total_tax' => $calc['total_tax'],
+                    'shipping_fee' => $calc['shipping_fee'],
+                    'gateway_fee' => $calc['gateway_fee'],
+                    'grand_total' => $calc['grand_total'],
+                    'currency' => 'INR',
+                    'payment_status' => 'pending',
+                    'order_status' => 'placed',
+                    'payment_method' => 'Razorpay',
+                ]);
+
+                foreach ($calc['items'] as $itemData) {
+                    OrderItem::create([
+                        'order_id' => $order->id,
+                        'product_id' => $itemData['id'] ?? null,
+                        'product_name' => $itemData['name'],
+                        'sku' => $itemData['sku'] ?? null,
+                        'hsn_code' => $itemData['hsn_code'] ?? '6304',
+                        'unit_price' => $itemData['price'],
+                        'quantity' => $itemData['quantity'],
+                        'discount' => $itemData['discount'] ?? 0,
+                        'taxable_value' => $itemData['taxable_value'],
+                        'gst_rate' => $itemData['gst_rate'],
+                        'cgst_amount' => $itemData['cgst_amount'],
+                        'sgst_amount' => $itemData['sgst_amount'],
+                        'igst_amount' => $itemData['igst_amount'],
+                        'total_amount' => $itemData['total_amount'],
+                        'custom_size' => $itemData['custom_size'] ?? null,
+                        'image' => $itemData['image'] ?? null,
+                    ]);
+                }
+
+                return $order;
+            });
+
+            Cache::put($dedupeCacheKey, $created->id, now()->addMinutes(15));
+            $createdNewOrder = true;
+
+            return $created;
         });
 
         // Send New Order Placed email once to info@menahem.co
-        $this->orderEmailService->sendNewOrderAdminNotification($order);
+        if ($createdNewOrder) {
+            $this->orderEmailService->sendNewOrderAdminNotification($order);
+        }
 
         if ($request->hasSession()) {
             $request->session()->put("checkout_orders.{$order->order_number}", true);
         }
 
-        // 7. Initialize Razorpay Order (or Simulated Test Order when credentials are not configured)
-        $razorpayOrder = $this->razorpayService->createOrder($order);
+        // 7. Initialize Razorpay Order (or reuse existing Razorpay Order ID on retry)
+        if (! empty($order->razorpay_order_id)) {
+            $isSimulated = (bool) $order->is_simulated_payment
+                || str_starts_with((string) $order->razorpay_order_id, 'order_sim_');
+
+            if ($isSimulated && ! $this->razorpayService->isSimulationAllowed()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Payment gateway is not configured for production.',
+                ], 500);
+            }
+
+            $razorpayOrder = [
+                'success' => true,
+                'order_id' => $order->razorpay_order_id,
+                'amount' => (int) round($order->grand_total * 100),
+                'currency' => $order->currency ?: 'INR',
+                'simulated' => $isSimulated,
+            ];
+        } else {
+            $razorpayOrder = $this->razorpayService->createOrder($order);
+        }
 
         if (! $razorpayOrder['success']) {
             return response()->json([

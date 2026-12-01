@@ -51,6 +51,21 @@ class RazorpayWebhookController extends Controller
                 $order = Order::where('razorpay_order_id', $razorpayOrderId)->first();
 
                 if ($order && ! $order->isPaid()) {
+                    $paidPaise = isset($paymentEntity['amount']) ? (int) $paymentEntity['amount'] : null;
+                    $expectedPaise = (int) round($order->grand_total * 100);
+                    $currency = strtoupper((string) ($paymentEntity['currency'] ?? $order->currency ?? 'INR'));
+
+                    if (($paidPaise !== null && $paidPaise < $expectedPaise) || $currency !== strtoupper((string) ($order->currency ?: 'INR'))) {
+                        Log::warning('Razorpay webhook amount or currency mismatch.', [
+                            'order_number' => $order->order_number,
+                            'expected_paise' => $expectedPaise,
+                            'paid_paise' => $paidPaise,
+                            'currency' => $currency,
+                        ]);
+
+                        return response()->json(['status' => 'amount_mismatch'], 400);
+                    }
+
                     DB::transaction(function () use ($order, $razorpayPaymentId) {
                         $lockedOrder = Order::where('id', $order->id)->lockForUpdate()->first();
                         if (! $lockedOrder || $lockedOrder->isPaid()) {
