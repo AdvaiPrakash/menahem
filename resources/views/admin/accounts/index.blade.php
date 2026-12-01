@@ -60,7 +60,7 @@
 
     <!-- Filters Bar -->
     <div class="bg-white border border-neutral-200 p-4">
-        <form method="GET" action="{{ route('admin.accounts.index') }}" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+        <form method="GET" action="{{ route('admin.accounts.index') }}" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3 items-end">
             <div>
                 <label class="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">From Date</label>
                 <input type="date" name="date_from" value="{{ $filters['date_from'] }}"
@@ -71,6 +71,17 @@
                 <label class="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">To Date</label>
                 <input type="date" name="date_to" value="{{ $filters['date_to'] }}"
                        class="w-full px-3 py-2 text-xs border border-neutral-300 bg-white focus:outline-none focus:border-neutral-900">
+            </div>
+
+            <div>
+                <label class="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">Billing Type</label>
+                <select name="billing_type"
+                        class="w-full px-3 py-2 text-xs border border-neutral-300 bg-white focus:outline-none focus:border-neutral-900">
+                    <option value="">All Types</option>
+                    <option value="walk_in" {{ ($filters['billing_type'] ?? '') === 'walk_in' ? 'selected' : '' }}>Walk-in Purchase</option>
+                    <option value="manual_order" {{ ($filters['billing_type'] ?? '') === 'manual_order' ? 'selected' : '' }}>Manual Order</option>
+                    <option value="website" {{ ($filters['billing_type'] ?? '') === 'website' ? 'selected' : '' }}>Website / Online</option>
+                </select>
             </div>
 
             <div>
@@ -151,6 +162,9 @@
                                     #{{ $order->order_number }}
                                 </a>
                                 <span class="text-[10px] text-neutral-500">{{ $order->created_at?->format('d M Y, h:i A') }}</span>
+                                <span class="inline-block mt-0.5 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider border border-neutral-200 bg-neutral-100 text-neutral-700">
+                                    {{ $order->billingTypeLabel() }}
+                                </span>
                                 @if($order->invoice)
                                     <span class="block text-[10px] text-neutral-400 font-mono">{{ $order->invoice->invoice_number }}</span>
                                 @endif

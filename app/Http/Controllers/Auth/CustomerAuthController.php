@@ -144,7 +144,7 @@ class CustomerAuthController extends Controller
      */
     public function redirectToGoogle(Request $request)
     {
-        $clientId = Setting::get('google_client_id') ?: env('GOOGLE_CLIENT_ID');
+        $clientId = Setting::get('google_client_id') ?: config('services.google.client_id');
         $redirectUri = route('auth.google.callback');
 
         if (empty($clientId)) {
@@ -181,8 +181,8 @@ class CustomerAuthController extends Controller
                 ->with('error', 'Google authentication was cancelled or could not be verified.');
         }
 
-        $clientId = Setting::get('google_client_id') ?: env('GOOGLE_CLIENT_ID');
-        $clientSecret = Setting::get('google_client_secret') ?: env('GOOGLE_CLIENT_SECRET');
+        $clientId = Setting::get('google_client_id') ?: config('services.google.client_id');
+        $clientSecret = Setting::get('google_client_secret') ?: config('services.google.client_secret');
         $redirectUri = route('auth.google.callback');
 
         try {
@@ -224,6 +224,11 @@ class CustomerAuthController extends Controller
             $user = User::where('google_id', $googleId)->orWhere('email', $email)->first();
 
             if ($user) {
+                if (! $user->isCustomer()) {
+                    return redirect()->route('customer.login')
+                        ->with('error', 'Please use the administration portal to sign in.');
+                }
+
                 // Link Google ID if not already linked
                 $user->update([
                     'google_id' => $googleId,

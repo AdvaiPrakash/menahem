@@ -75,7 +75,7 @@ class AdminNotificationService
      */
     public function recordOrderCreated(Order $order): ?AdminNotification
     {
-        if (! $this->hasNotificationTables()) {
+        if (! $this->hasNotificationTables() || $order->isWalkIn()) {
             return null;
         }
         $occurredAt = $order->created_at ?? Carbon::now();
@@ -114,7 +114,7 @@ class AdminNotificationService
      */
     public function recordOrderPaid(Order $order): ?AdminNotification
     {
-        if (! $this->hasNotificationTables()) {
+        if (! $this->hasNotificationTables() || $order->isWalkIn()) {
             return null;
         }
         $occurredAt = $order->paid_at ?? Carbon::now();

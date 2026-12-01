@@ -9,6 +9,7 @@ use App\Services\AdminLiveDataService;
 use App\Services\InvoiceService;
 use App\Services\OrderEmailService;
 use App\Services\StockService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -46,19 +47,22 @@ class OrderController extends Controller
     }
 
     /**
-     * Update order status, payment status, and admin notes.
+     * Update order status, payment status, tracking information, and admin notes.
      */
-    public function updateStatus(Request $request, Order $order): RedirectResponse
+    public function updateStatus(Request $request, Order $order): RedirectResponse|JsonResponse
     {
         $validated = $request->validate([
             'order_status' => ['required', 'string', 'in:placed,processing,confirmed,shipped,delivered,cancelled'],
             'payment_status' => ['required', 'string', 'in:paid,pending,failed,refunded'],
+            'tracking_info' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ]);
 
         $previousOrderStatus = (string) $order->order_status;
+        $trackingInfo = trim((string) ($validated['tracking_info'] ?? ''));
+        $adminNotes = trim((string) ($validated['notes'] ?? ''));
 
-        DB::transaction(function () use ($order, $validated, &$previousOrderStatus): void {
+        DB::transaction(function () use ($order, $validated, $trackingInfo, $adminNotes, &$previousOrderStatus): void {
             $lockedOrder = Order::where('id', $order->id)->lockForUpdate()->firstOrFail();
             $previousOrderStatus = (string) $lockedOrder->order_status;
 
@@ -69,8 +73,15 @@ class OrderController extends Controller
                 $lockedOrder->paid_at = now();
             }
 
-            if (isset($validated['notes'])) {
-                $lockedOrder->notes = $validated['notes'];
+            if ($trackingInfo !== '' && $adminNotes !== '') {
+                $lockedOrder->notes = "Tracking: {$trackingInfo}\n{$adminNotes}";
+            } elseif ($trackingInfo !== '') {
+                $existingNotes = trim((string) $lockedOrder->notes);
+                $lockedOrder->notes = $existingNotes !== ''
+                    ? "Tracking: {$trackingInfo}\n{$existingNotes}"
+                    : "Tracking: {$trackingInfo}";
+            } elseif ($adminNotes !== '') {
+                $lockedOrder->notes = $adminNotes;
             }
 
             $lockedOrder->save();
@@ -98,7 +109,20 @@ class OrderController extends Controller
             $this->orderEmailService->sendOrderStatusUpdate($order, $previousOrderStatus);
         }
 
-        return back()->with('success', "Order #{$order->order_number} status updated successfully.");
+        $message = "Order #{$order->order_number} status updated successfully.";
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => $message,
+                'order_status' => $order->order_status,
+                'payment_status' => $order->payment_status,
+                'notes' => $order->notes,
+                'paid_at' => $order->paid_at?->format('d M Y, h:i A'),
+            ]);
+        }
+
+        return back()->with('success', $message);
     }
 
     /**

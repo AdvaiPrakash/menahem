@@ -74,10 +74,14 @@ class ManualBillingController extends Controller
         $validated = $request->validate([
             'billing_mode' => ['nullable', 'string', 'in:manual_order,walk_in'],
             'customer_name' => ['required', 'string', 'max:255'],
-            'customer_email' => ['nullable', 'email', 'max:255'],
+            'customer_email' => ['required_if:billing_mode,manual_order', 'nullable', 'email', 'max:255'],
             'customer_phone' => ['required', 'string', 'max:30'],
             'shipping_address_line1' => ['nullable', 'string', 'max:255'],
+            'shipping_location' => ['nullable', 'string', 'max:255'],
             'shipping_city' => ['nullable', 'string', 'max:100'],
+            'shipping_district' => ['nullable', 'string', 'max:100'],
+            'shipping_state' => ['nullable', 'string', 'max:100'],
+            'shipping_country' => ['nullable', 'string', 'max:100'],
             'shipping_pin_code' => ['nullable', 'string', 'max:20'],
             'is_split_payment' => ['nullable', 'boolean'],
             'payment_method' => ['required_unless:is_split_payment,1', 'nullable', 'string', 'in:Cash,UPI,Card,Bank Transfer,Razorpay'],
@@ -215,6 +219,25 @@ class ManualBillingController extends Controller
 
         $billingMode = (string) ($validated['billing_mode'] ?? 'walk_in');
         $isWalkIn = $billingMode === 'walk_in';
+        $billingType = $isWalkIn ? 'walk_in' : 'manual_order';
+
+        $pinCode = trim((string) ($validated['shipping_pin_code'] ?? ''));
+        $pinLookup = (! $isWalkIn && $pinCode !== '') ? $this->pincodeService->lookup($pinCode) : null;
+
+        $resolvedCity = trim((string) ($validated['shipping_city'] ?? '')) ?: ($pinLookup['city'] ?? $sellerCity);
+        $resolvedDistrict = trim((string) ($validated['shipping_district'] ?? '')) ?: ($pinLookup['district'] ?? null);
+        $resolvedState = trim((string) ($validated['shipping_state'] ?? '')) ?: ($pinLookup['state'] ?? $sellerState);
+        $resolvedCountry = trim((string) ($validated['shipping_country'] ?? '')) ?: ($pinLookup['country'] ?? 'India');
+        $resolvedLocation = trim((string) ($validated['shipping_location'] ?? ''));
+        if ($resolvedLocation === '' && $pinLookup && ($pinLookup['valid'] ?? false)) {
+            $resolvedLocation = implode(', ', array_filter([
+                $pinLookup['post_office'] ?? null,
+                $resolvedCity,
+                $resolvedDistrict,
+                $resolvedState,
+                $resolvedCountry,
+            ]));
+        }
 
         $address = [
             'billing_mode' => $billingMode,
@@ -222,10 +245,14 @@ class ManualBillingController extends Controller
             'phone' => $validated['customer_phone'],
             'email' => $validated['customer_email'] ?? null,
             'address_line1' => $isWalkIn ? null : (($validated['shipping_address_line1'] ?? null) ?: null),
-            'address_line2' => null,
-            'city' => $isWalkIn ? null : (($validated['shipping_city'] ?? null) ?: $sellerCity),
-            'state' => $isWalkIn ? null : $sellerState,
-            'pin_code' => $isWalkIn ? null : (($validated['shipping_pin_code'] ?? null) ?: null),
+            'address_line2' => $isWalkIn ? null : ($resolvedLocation !== '' ? $resolvedLocation : null),
+            'area' => $isWalkIn ? null : ($pinLookup['post_office'] ?? null),
+            'location' => $isWalkIn ? null : ($resolvedLocation !== '' ? $resolvedLocation : null),
+            'city' => $isWalkIn ? null : $resolvedCity,
+            'district' => $isWalkIn ? null : $resolvedDistrict,
+            'state' => $isWalkIn ? null : $resolvedState,
+            'country' => $isWalkIn ? null : $resolvedCountry,
+            'pin_code' => $isWalkIn ? null : ($pinCode !== '' ? $pinCode : null),
         ];
 
         $orderNumber = 'ORD-'.Carbon::now()->format('Ymd').'-'.strtoupper(Str::random(6));
@@ -235,6 +262,7 @@ class ManualBillingController extends Controller
 
         $order = DB::transaction(function () use (
             $orderNumber,
+            $billingType,
             $validated,
             $customerEmail,
             $address,
@@ -267,6 +295,7 @@ class ManualBillingController extends Controller
                 'currency' => 'INR',
                 'payment_status' => 'paid',
                 'order_status' => 'confirmed',
+                'billing_type' => $billingType,
                 'payment_method' => $paymentMethodLabel,
                 'payment_details' => $paymentDetails,
                 'razorpay_payment_id' => ($validated['payment_reference'] ?? null) ?: null,

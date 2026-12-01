@@ -37,6 +37,7 @@ class Order extends Model
         'currency',
         'payment_status',
         'order_status',
+        'billing_type',
         'payment_method',
         'is_simulated_payment',
         'payment_details',
@@ -104,5 +105,37 @@ class Order extends Model
             || str_starts_with((string) $this->razorpay_order_id, 'order_sim_')
             || str_starts_with((string) $this->razorpay_payment_id, 'pay_sim_')
             || str_contains(strtolower((string) $this->payment_method), 'simulated');
+    }
+
+    public function resolvedBillingType(): string
+    {
+        if (in_array($this->billing_type, ['walk_in', 'manual_order', 'website'], true)) {
+            return (string) $this->billing_type;
+        }
+
+        $mode = (string) ($this->shipping_address['billing_mode'] ?? '');
+        if ($mode === 'walk_in' || str_starts_with(strtolower((string) $this->customer_email), 'walkin+')) {
+            return 'walk_in';
+        }
+
+        if ($mode === 'manual_order') {
+            return 'manual_order';
+        }
+
+        return 'website';
+    }
+
+    public function isWalkIn(): bool
+    {
+        return $this->resolvedBillingType() === 'walk_in';
+    }
+
+    public function billingTypeLabel(): string
+    {
+        return match ($this->resolvedBillingType()) {
+            'walk_in' => 'Walk-in Purchase',
+            'manual_order' => 'Manual Order',
+            default => 'Website Order',
+        };
     }
 }

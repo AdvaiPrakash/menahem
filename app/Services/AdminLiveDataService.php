@@ -98,7 +98,9 @@ class AdminLiveDataService
         $paymentStatus = $request->input('payment_status');
         $orderStatus = $request->input('order_status');
 
-        $query = Order::with(['items', 'invoice', 'user'])->latest('created_at');
+        $query = Order::with(['items', 'invoice', 'user'])
+            ->where('billing_type', '!=', 'walk_in')
+            ->latest('created_at');
 
         if ($search) {
             $query->where(function ($q) use ($search): void {
@@ -120,13 +122,15 @@ class AdminLiveDataService
 
         $orders = $query->paginate(20)->withQueryString();
 
+        $ordersBase = Order::where('billing_type', '!=', 'walk_in');
+
         $stats = [
-            'total' => Order::count(),
-            'paid' => Order::where('payment_status', 'paid')->count(),
-            'processing' => Order::where('order_status', 'processing')->count(),
-            'shipped' => Order::where('order_status', 'shipped')->count(),
-            'delivered' => Order::where('order_status', 'delivered')->count(),
-            'total_revenue' => (float) Order::where('payment_status', 'paid')->sum('grand_total'),
+            'total' => (clone $ordersBase)->count(),
+            'paid' => (clone $ordersBase)->where('payment_status', 'paid')->count(),
+            'processing' => (clone $ordersBase)->where('order_status', 'processing')->count(),
+            'shipped' => (clone $ordersBase)->where('order_status', 'shipped')->count(),
+            'delivered' => (clone $ordersBase)->where('order_status', 'delivered')->count(),
+            'total_revenue' => (float) (clone $ordersBase)->where('payment_status', 'paid')->sum('grand_total'),
         ];
 
         return [

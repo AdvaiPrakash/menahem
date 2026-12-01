@@ -787,4 +787,19 @@ class OrderWorkflowAndSecurityTest extends TestCase
         $this->assertNotNull(config('auth.guards.admin'));
         $this->get(route('admin.login'))->assertOk();
     }
+
+    public function test_google_oauth_redirect_uses_configured_client_id_and_callback_uri(): void
+    {
+        config([
+            'services.google.client_id' => 'test-google-client-id',
+            'services.google.client_secret' => 'test-google-client-secret',
+        ]);
+
+        $response = $this->get(route('auth.google'));
+        $response->assertRedirect();
+        $location = (string) $response->headers->get('Location');
+        $this->assertStringStartsWith('https://accounts.google.com/o/oauth2/v2/auth?', $location);
+        $this->assertStringContainsString('client_id=test-google-client-id', $location);
+        $this->assertStringContainsString(urlencode(route('auth.google.callback')), $location);
+    }
 }

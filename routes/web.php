@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\AccountsController as AdminAccountsController;
+use App\Http\Controllers\Admin\AnalyticsController as AdminAnalyticsController;
 use App\Http\Controllers\Admin\AuthController as AdminAuthController;
 use App\Http\Controllers\Admin\CategoryController as AdminCategoryController;
 use App\Http\Controllers\Admin\ClearanceSaleController as AdminClearanceSaleController;
@@ -124,6 +125,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
 Route::prefix('admin')->name('admin.')->middleware(['web', 'admin'])->group(function () {
     // Overview Dashboard
     Route::get('/', [AdminDashboardController::class, 'index'])->name('dashboard');
+    Route::get('/analytics', [AdminAnalyticsController::class, 'index'])->name('analytics.index');
     Route::get('/notifications/poll', [AdminNotificationController::class, 'poll'])->name('notifications.poll');
     Route::get('/notifications/stream', [AdminNotificationController::class, 'stream'])->name('notifications.stream');
     Route::get('/notifications/live-data', [AdminNotificationController::class, 'liveData'])->name('notifications.live-data');

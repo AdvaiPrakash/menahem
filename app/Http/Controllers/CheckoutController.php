@@ -425,6 +425,7 @@ class CheckoutController extends Controller
                     'currency' => 'INR',
                     'payment_status' => 'pending',
                     'order_status' => 'placed',
+                    'billing_type' => 'website',
                     'payment_method' => 'Razorpay',
                 ]);
 

@@ -67,6 +67,7 @@ class PincodeService
                 'district' => $localRecord['d'] ?? null,
                 'post_office' => $localRecord['o'] ?? null,
                 'state' => $this->normalizeStateName((string) ($localRecord['s'] ?? '')),
+                'country' => 'India',
                 'latitude' => isset($localRecord['lat']) ? (float) $localRecord['lat'] : null,
                 'longitude' => isset($localRecord['lng']) ? (float) $localRecord['lng'] : null,
                 'source' => 'local_dataset',

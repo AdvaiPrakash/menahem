@@ -229,31 +229,50 @@
                             </div>
 
                             <div class="sm:col-span-2">
-                                <label class="block text-[10px] font-bold uppercase tracking-wider text-neutral-600 mb-1">Email ID (Optional)</label>
+                                <label class="block text-[10px] font-bold uppercase tracking-wider text-neutral-600 mb-1">
+                                    <span x-text="billingMode === 'manual_order' ? 'Email ID *' : 'Email ID (Optional)'">Email ID (Optional)</span>
+                                </label>
                                 <input type="email" name="customer_email" value="{{ old('customer_email') }}"
+                                       :required="billingMode === 'manual_order'"
                                        placeholder="customer@example.com"
                                        class="w-full px-3 py-2 text-xs border border-neutral-300 bg-white focus:outline-none focus:border-neutral-900">
                             </div>
 
                             <template x-if="billingMode === 'manual_order'">
                                 <div class="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                                    <div>
+                                        <label class="block text-[10px] font-bold uppercase tracking-wider text-neutral-600 mb-1">PIN Code</label>
+                                        <input type="text"
+                                               name="shipping_pin_code"
+                                               x-model="shippingPin"
+                                               @input="onManualPinInput()"
+                                               placeholder="682019"
+                                               maxlength="6"
+                                               inputmode="numeric"
+                                               class="w-full px-3 py-2 text-xs border border-neutral-300 bg-white focus:outline-none focus:border-neutral-900">
+                                        <p x-show="pinLoading" x-cloak class="text-[10px] text-neutral-500 mt-1">Looking up location...</p>
+                                        <p x-show="pinStatusMsg" x-cloak class="text-[10px] mt-1 font-medium"
+                                           :class="pinValid ? 'text-emerald-700' : 'text-rose-600'"
+                                           x-text="pinStatusMsg"></p>
+                                    </div>
+
+                                    <div>
+                                        <label class="block text-[10px] font-bold uppercase tracking-wider text-neutral-600 mb-1">Area / Location</label>
+                                        <input type="text"
+                                               name="shipping_location"
+                                               x-model="shippingLocation"
+                                               placeholder="Area, City, District, State, India"
+                                               class="w-full px-3 py-2 text-xs border border-neutral-300 bg-white focus:outline-none focus:border-neutral-900">
+                                        <input type="hidden" name="shipping_city" :value="shippingCity">
+                                        <input type="hidden" name="shipping_district" :value="shippingDistrict">
+                                        <input type="hidden" name="shipping_state" :value="shippingState">
+                                        <input type="hidden" name="shipping_country" :value="shippingCountry">
+                                    </div>
+
                                     <div class="sm:col-span-2">
                                         <label class="block text-[10px] font-bold uppercase tracking-wider text-neutral-600 mb-1">Delivery Address</label>
                                         <input type="text" name="shipping_address_line1" value="{{ old('shipping_address_line1') }}"
-                                               placeholder="House / Street / Area"
-                                               class="w-full px-3 py-2 text-xs border border-neutral-300 bg-white focus:outline-none focus:border-neutral-900">
-                                    </div>
-                                    <div>
-                                        <label class="block text-[10px] font-bold uppercase tracking-wider text-neutral-600 mb-1">City</label>
-                                        <input type="text" name="shipping_city" value="{{ old('shipping_city') }}"
-                                               placeholder="City"
-                                               class="w-full px-3 py-2 text-xs border border-neutral-300 bg-white focus:outline-none focus:border-neutral-900">
-                                    </div>
-                                    <div>
-                                        <label class="block text-[10px] font-bold uppercase tracking-wider text-neutral-600 mb-1">PIN Code</label>
-                                        <input type="text" name="shipping_pin_code" value="{{ old('shipping_pin_code') }}"
-                                               placeholder="682019"
-                                               maxlength="10"
+                                               placeholder="House / Flat / Street / Landmark"
                                                class="w-full px-3 py-2 text-xs border border-neutral-300 bg-white focus:outline-none focus:border-neutral-900">
                                     </div>
                                 </div>
@@ -450,6 +469,16 @@
         return {
             products: catalog,
             billingMode: @json(old('billing_mode', 'walk_in')),
+            shippingPin: @json(old('shipping_pin_code', '')),
+            shippingLocation: @json(old('shipping_location', '')),
+            shippingCity: @json(old('shipping_city', '')),
+            shippingDistrict: @json(old('shipping_district', '')),
+            shippingState: @json(old('shipping_state', '')),
+            shippingCountry: @json(old('shipping_country', 'India')),
+            pinLoading: false,
+            pinValid: false,
+            pinStatusMsg: '',
+            pinDebounce: null,
             uidCounter: 1,
             splitUidCounter: 2,
             formError: '',
@@ -475,6 +504,48 @@
                     searchQuery: '',
                 }
             ],
+
+            onManualPinInput() {
+                this.shippingPin = String(this.shippingPin || '').replace(/\D+/g, '').slice(0, 6);
+                clearTimeout(this.pinDebounce);
+
+                if (this.shippingPin.length < 6) {
+                    this.pinLoading = false;
+                    this.pinValid = false;
+                    this.pinStatusMsg = '';
+                    return;
+                }
+
+                this.pinDebounce = setTimeout(async () => {
+                    this.pinLoading = true;
+                    this.pinStatusMsg = '';
+                    try {
+                        const res = await fetch(`{{ route('checkout.pincode-lookup') }}?pincode=${encodeURIComponent(this.shippingPin)}`, {
+                            headers: { 'Accept': 'application/json' }
+                        });
+                        const data = await res.json();
+                        if (!res.ok || !data.valid) {
+                            this.pinValid = false;
+                            this.pinStatusMsg = data.message || 'PIN code not found.';
+                            return;
+                        }
+                        this.pinValid = true;
+                        this.shippingCity = data.city || data.district || '';
+                        this.shippingDistrict = data.district || '';
+                        this.shippingState = data.state || '';
+                        this.shippingCountry = data.country || 'India';
+                        const parts = [data.post_office, data.city, data.district, data.state, this.shippingCountry]
+                            .filter((v, idx, arr) => v && arr.indexOf(v) === idx);
+                        this.shippingLocation = parts.join(', ');
+                        this.pinStatusMsg = 'Location auto-filled from PIN code.';
+                    } catch (e) {
+                        this.pinValid = false;
+                        this.pinStatusMsg = 'Unable to look up PIN code.';
+                    } finally {
+                        this.pinLoading = false;
+                    }
+                }, 250);
+            },
 
             addRow() {
                 this.uidCounter += 1;

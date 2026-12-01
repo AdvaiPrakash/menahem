@@ -45,6 +45,7 @@ class AccountsController extends Controller
             'filters' => [
                 'date_from' => (string) $request->input('date_from', ''),
                 'date_to' => (string) $request->input('date_to', ''),
+                'billing_type' => (string) $request->input('billing_type', ''),
                 'payment_method' => (string) $request->input('payment_method', ''),
                 'status' => (string) $request->input('status', ''),
                 'search' => (string) $request->input('search', ''),
@@ -154,6 +155,7 @@ class AccountsController extends Controller
             'filters' => [
                 'date_from' => (string) $request->input('date_from', ''),
                 'date_to' => (string) $request->input('date_to', ''),
+                'billing_type' => (string) $request->input('billing_type', ''),
                 'payment_method' => (string) $request->input('payment_method', ''),
                 'status' => (string) $request->input('status', ''),
                 'search' => (string) $request->input('search', ''),
@@ -219,6 +221,11 @@ class AccountsController extends Controller
         $dateTo = trim((string) $request->input('date_to', ''));
         if ($dateTo !== '') {
             $query->whereDate('created_at', '<=', $dateTo);
+        }
+
+        $billingType = trim((string) $request->input('billing_type', ''));
+        if (in_array($billingType, ['walk_in', 'manual_order', 'website'], true)) {
+            $query->where('billing_type', $billingType);
         }
 
         $paymentMethod = trim((string) $request->input('payment_method', ''));

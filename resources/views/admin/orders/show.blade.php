@@ -91,27 +91,134 @@
     </div>
 
     <!-- Status Management Card -->
-    <div class="bg-white p-6 border border-neutral-200 shadow-none">
-        <h3 class="text-sm font-bold uppercase tracking-wider text-neutral-700 pb-3 border-b border-neutral-200">
-            Order Status & Fulfillment
-        </h3>
+    <div x-data="{
+            savedOrderStatus: '{{ $order->order_status }}',
+            savedPaymentStatus: '{{ $order->payment_status }}',
+            orderStatus: '{{ $order->order_status }}',
+            paymentStatus: '{{ $order->payment_status }}',
+            trackingInfo: '',
+            notes: @js((string) ($order->notes ?? '')),
+            showConfirmModal: false,
+            isUpdating: false,
+            isSavingTracking: false,
+            feedbackSuccess: '',
+            feedbackError: '',
+            onStatusSelectChange() {
+                this.feedbackSuccess = '';
+                this.feedbackError = '';
+                if (this.orderStatus !== this.savedOrderStatus || this.paymentStatus !== this.savedPaymentStatus) {
+                    this.showConfirmModal = true;
+                }
+            },
+            cancelConfirm() {
+                this.orderStatus = this.savedOrderStatus;
+                this.paymentStatus = this.savedPaymentStatus;
+                this.showConfirmModal = false;
+            },
+            async submitUpdate(mode = 'status') {
+                if (this.isUpdating || this.isSavingTracking) return;
+                this.feedbackSuccess = '';
+                this.feedbackError = '';
+                if (mode === 'tracking') {
+                    if (!this.trackingInfo.trim()) {
+                        this.feedbackError = 'Please enter tracking information before saving.';
+                        return;
+                    }
+                    this.isSavingTracking = true;
+                } else {
+                    this.isUpdating = true;
+                }
 
-        <form action="{{ route('admin.orders.status', $order) }}" method="POST" class="mt-4 space-y-4">
+                const payload = {
+                    order_status: this.orderStatus,
+                    payment_status: this.paymentStatus
+                };
+                if (this.trackingInfo.trim() !== '') {
+                    payload.tracking_info = this.trackingInfo.trim();
+                }
+                if (this.notes.trim() !== '') {
+                    payload.notes = this.notes.trim();
+                }
+
+                try {
+                    const res = await fetch('{{ route('admin.orders.status', $order) }}', {
+                        method: 'PATCH',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json',
+                            'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                        },
+                        body: JSON.stringify(payload)
+                    });
+                    const data = await res.json();
+                    if (!res.ok || !data.success) {
+                        throw new Error(data.message || 'Failed to update order status.');
+                    }
+                    this.savedOrderStatus = data.order_status;
+                    this.savedPaymentStatus = data.payment_status;
+                    this.orderStatus = data.order_status;
+                    this.paymentStatus = data.payment_status;
+                    if (data.notes !== null && data.notes !== undefined) {
+                        this.notes = data.notes;
+                    }
+                    if (mode === 'tracking') {
+                        this.trackingInfo = '';
+                    }
+                    this.showConfirmModal = false;
+                    this.feedbackSuccess = data.message || 'Order updated successfully.';
+                } catch (err) {
+                    this.feedbackError = err.message || 'Unable to update order. Please try again.';
+                } finally {
+                    this.isUpdating = false;
+                    this.isSavingTracking = false;
+                }
+            }
+         }"
+         class="bg-white p-4 sm:p-5 border border-neutral-200 shadow-none">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-neutral-200">
+            <h3 class="text-sm font-bold uppercase tracking-wider text-neutral-700">
+                Order Status &amp; Fulfillment
+            </h3>
+            <div class="flex items-center gap-2 text-[11px]">
+                <span class="px-2 py-0.5 font-bold uppercase tracking-wider border bg-neutral-100 text-neutral-800 border-neutral-300" x-text="'Order: ' + savedOrderStatus"></span>
+                <span class="px-2 py-0.5 font-bold uppercase tracking-wider border"
+                      :class="savedPaymentStatus === 'paid' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' : 'bg-amber-50 text-amber-800 border-amber-300'"
+                      x-text="'Payment: ' + savedPaymentStatus"></span>
+            </div>
+        </div>
+
+        <!-- Inline Feedback -->
+        <div x-show="feedbackSuccess" x-cloak class="mt-3 p-3 bg-emerald-50 border border-emerald-300 text-emerald-800 text-xs font-semibold flex items-center justify-between">
+            <span x-text="feedbackSuccess"></span>
+            <button type="button" @click="feedbackSuccess = ''" class="text-emerald-700 font-bold px-1 cursor-pointer">&times;</button>
+        </div>
+        <div x-show="feedbackError" x-cloak class="mt-3 p-3 bg-rose-50 border border-rose-300 text-rose-800 text-xs font-semibold flex items-center justify-between">
+            <span x-text="feedbackError"></span>
+            <button type="button" @click="feedbackError = ''" class="text-rose-700 font-bold px-1 cursor-pointer">&times;</button>
+        </div>
+
+        <form action="{{ route('admin.orders.status', $order) }}"
+              method="POST"
+              @submit.prevent="showConfirmModal = true"
+              class="mt-4 space-y-4">
             @csrf
             @method('PATCH')
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                     <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1.5">
-                        Order Fulfillment Status
+                        Order / Fulfillment Status
                     </label>
-                    <select name="order_status" class="w-full px-3.5 py-2.5 rounded-none border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900 bg-white">
-                        <option value="placed" {{ $order->order_status === 'placed' ? 'selected' : '' }}>Placed</option>
-                        <option value="processing" {{ $order->order_status === 'processing' ? 'selected' : '' }}>Processing</option>
-                        <option value="confirmed" {{ $order->order_status === 'confirmed' ? 'selected' : '' }}>Confirmed</option>
-                        <option value="shipped" {{ $order->order_status === 'shipped' ? 'selected' : '' }}>Shipped</option>
-                        <option value="delivered" {{ $order->order_status === 'delivered' ? 'selected' : '' }}>Delivered</option>
-                        <option value="cancelled" {{ $order->order_status === 'cancelled' ? 'selected' : '' }}>Cancelled</option>
+                    <select name="order_status"
+                            x-model="orderStatus"
+                            @change="onStatusSelectChange()"
+                            class="w-full px-3.5 py-2.5 rounded-none border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900 bg-white">
+                        <option value="placed">Placed</option>
+                        <option value="confirmed">Confirmed</option>
+                        <option value="processing">Processing</option>
+                        <option value="shipped">Shipped</option>
+                        <option value="delivered">Delivered</option>
+                        <option value="cancelled">Cancelled</option>
                     </select>
                 </div>
 
@@ -119,31 +226,104 @@
                     <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1.5">
                         Payment Status
                     </label>
-                    <select name="payment_status" class="w-full px-3.5 py-2.5 rounded-none border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900 bg-white">
-                        <option value="paid" {{ $order->payment_status === 'paid' ? 'selected' : '' }}>Paid</option>
-                        <option value="pending" {{ $order->payment_status === 'pending' ? 'selected' : '' }}>Pending</option>
-                        <option value="failed" {{ $order->payment_status === 'failed' ? 'selected' : '' }}>Failed</option>
-                        <option value="refunded" {{ $order->payment_status === 'refunded' ? 'selected' : '' }}>Refunded</option>
+                    <select name="payment_status"
+                            x-model="paymentStatus"
+                            @change="onStatusSelectChange()"
+                            class="w-full px-3.5 py-2.5 rounded-none border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900 bg-white">
+                        <option value="paid">Paid</option>
+                        <option value="pending">Pending</option>
+                        <option value="failed">Failed</option>
+                        <option value="refunded">Refunded</option>
                     </select>
+                </div>
+            </div>
+
+            <!-- Tracking Information with dedicated Save button -->
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                <div class="sm:col-span-9">
+                    <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1.5">
+                        Tracking Information
+                    </label>
+                    <input type="text"
+                           name="tracking_info"
+                           x-model="trackingInfo"
+                           placeholder="Courier partner & tracking ID (e.g. DTDC: D12345678)"
+                           class="w-full px-3.5 py-2 text-xs rounded-none border border-neutral-300 focus:outline-none focus:border-neutral-900 bg-white">
+                </div>
+                <div class="sm:col-span-3">
+                    <button type="button"
+                            @click="submitUpdate('tracking')"
+                            :disabled="isSavingTracking || isUpdating"
+                            class="w-full inline-flex items-center justify-center gap-2 px-4 py-2 border border-neutral-900 bg-white hover:bg-neutral-900 text-neutral-900 hover:text-white text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer disabled:opacity-50">
+                        <svg x-show="isSavingTracking" x-cloak class="w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+                        </svg>
+                        <span x-text="isSavingTracking ? 'Saving...' : 'Save Tracking'">Save Tracking</span>
+                    </button>
                 </div>
             </div>
 
             <div>
                 <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1.5">
-                    Internal Admin Notes / Tracking Information
+                    Internal Admin Notes (Optional)
                 </label>
-                <textarea name="notes" rows="2" 
-                          placeholder="Courier partner, tracking number, customer update notes..." 
-                          class="w-full px-3.5 py-2 text-xs rounded-none border border-neutral-300 focus:outline-none focus:border-neutral-900 bg-white">{{ old('notes', $order->notes) }}</textarea>
+                <textarea name="notes" rows="2"
+                          x-model="notes"
+                          placeholder="Optional internal notes or customer update details..."
+                          class="w-full px-3.5 py-2 text-xs rounded-none border border-neutral-300 focus:outline-none focus:border-neutral-900 bg-white"></textarea>
             </div>
 
             <div class="flex items-center justify-end">
-                <button type="submit" 
-                        class="px-5 py-2 bg-neutral-900 hover:bg-black text-white text-xs font-bold uppercase tracking-wider transition-colors">
-                    Update Order Status
+                <button type="submit"
+                        :disabled="isUpdating || isSavingTracking"
+                        class="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-neutral-900 hover:bg-black text-white text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer disabled:opacity-50">
+                    <svg x-show="isUpdating" x-cloak class="w-3.5 h-3.5 animate-spin text-white" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+                    </svg>
+                    <span x-text="isUpdating ? 'Updating...' : 'Update Order Status'">Update Order Status</span>
                 </button>
             </div>
         </form>
+
+        <!-- Confirmation Modal (Desktop & Mobile Tap Friendly) -->
+        <div x-show="showConfirmModal"
+             x-cloak
+             class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+             role="dialog"
+             aria-modal="true">
+            <div class="w-full max-w-sm bg-white border border-neutral-300 p-5 shadow-xl space-y-4">
+                <div class="border-b border-neutral-200 pb-2.5">
+                    <h4 class="text-sm font-bold uppercase tracking-wider text-neutral-900">Confirm Status Update</h4>
+                </div>
+                <p class="text-xs text-neutral-700 leading-relaxed">
+                    Are you sure you want to update?
+                </p>
+                <div class="p-2.5 bg-neutral-50 border border-neutral-200 text-[11px] space-y-1 text-neutral-700">
+                    <div>Order Status: <strong class="uppercase text-neutral-900" x-text="orderStatus"></strong></div>
+                    <div>Payment Status: <strong class="uppercase text-neutral-900" x-text="paymentStatus"></strong></div>
+                </div>
+                <div class="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-1">
+                    <button type="button"
+                            @click="cancelConfirm()"
+                            :disabled="isUpdating"
+                            class="px-4 py-2 border border-neutral-300 text-neutral-700 hover:bg-neutral-100 text-xs font-bold uppercase tracking-wider cursor-pointer">
+                        Cancel
+                    </button>
+                    <button type="button"
+                            @click="submitUpdate('status')"
+                            :disabled="isUpdating"
+                            class="inline-flex items-center justify-center gap-2 px-4 py-2 bg-neutral-900 hover:bg-black text-white text-xs font-bold uppercase tracking-wider cursor-pointer disabled:opacity-50">
+                        <svg x-show="isUpdating" x-cloak class="w-3.5 h-3.5 animate-spin text-white" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+                        </svg>
+                        <span x-text="isUpdating ? 'Updating...' : 'Confirm Update'">Confirm Update</span>
+                    </button>
+                </div>
+            </div>
+        </div>
     </div>
 
     <!-- Ordered Items Table -->

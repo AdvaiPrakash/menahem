@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\AdminMiddleware;
+use App\Http\Middleware\TrackWebsiteVisitor;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -17,6 +18,9 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->validateCsrfTokens(except: [
             'api/webhooks/razorpay',
             'webhooks/razorpay',
+        ]);
+        $middleware->web(append: [
+            TrackWebsiteVisitor::class,
         ]);
         $middleware->alias([
             'admin' => AdminMiddleware::class,
