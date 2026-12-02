@@ -145,6 +145,12 @@ class GuestEntryAuthAndAdminUsersTest extends TestCase
         $registerResponse->assertRedirect(route('customer.register.verify'));
         $this->assertDatabaseMissing('users', ['email' => 'priya.nair@example.com']);
 
+        // OTP verification screen must not auto-open the entry/signup modal on top of it
+        $this->get(route('customer.register.verify'))
+            ->assertStatus(200)
+            ->assertSee('Verify Your Email')
+            ->assertSee('const suppressAutoOpen = true;', false);
+
         $capturedOtp = null;
         Mail::assertSent(CustomerSignupOtpMail::class, function (CustomerSignupOtpMail $mail) use (&$capturedOtp) {
             $capturedOtp = $mail->otp;

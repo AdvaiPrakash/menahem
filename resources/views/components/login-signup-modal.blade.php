@@ -2,9 +2,10 @@
     $hasAuthErrors = Auth::guard('web')->guest() && $errors->any();
     $initialAuthTab = old('auth_flow') === 'register' ? 'register' : (old('auth_flow') === 'login' ? 'login' : 'options');
     $serverGuestMode = Auth::guard('web')->guest() && (bool) session('guest_mode', false);
+    $suppressAutoOpen = request()->routeIs('customer.login*', 'customer.register*');
 @endphp
 <div x-data="{
-    modalOpen: {{ $hasAuthErrors ? 'true' : 'false' }},
+    modalOpen: {{ $hasAuthErrors && ! $suppressAutoOpen ? 'true' : 'false' }},
     authTab: '{{ $initialAuthTab }}',
     init() {
         @auth('web')
@@ -24,6 +25,7 @@
             let dismissed = false;
             const serverGuestMode = {{ $serverGuestMode ? 'true' : 'false' }};
             const hasAuthErrors = {{ $hasAuthErrors ? 'true' : 'false' }};
+            const suppressAutoOpen = {{ $suppressAutoOpen ? 'true' : 'false' }};
 
             try {
                 localStorage.removeItem('menahem_guest_acknowledged');
@@ -43,7 +45,7 @@
                 }).catch(() => {});
             }
 
-            if (!hasAuthErrors && !activeGuest && !dismissed) {
+            if (!suppressAutoOpen && !hasAuthErrors && !activeGuest && !dismissed) {
                 setTimeout(() => {
                     this.modalOpen = true;
                 }, 800);
