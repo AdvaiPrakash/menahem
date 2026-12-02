@@ -50,7 +50,7 @@
             },
             syncCartCount() {
                 try {
-                    const key = @json(auth()->guard('web')->check() ? 'menahem_cart_user_' . auth()->guard('web')->id() : 'menahem_cart_guest');
+                    const key = '{{ auth()->guard('web')->check() ? 'menahem_cart_user_' . auth()->guard('web')->id() : 'menahem_cart_guest' }}';
                     const raw = localStorage.getItem(key);
                     if (raw) {
                         const items = JSON.parse(raw);

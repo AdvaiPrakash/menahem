@@ -20,7 +20,7 @@
     x-data="{
         open: false,
         items: [],
-        storageKey: @json(auth()->guard('web')->check() ? 'menahem_cart_user_' . auth()->guard('web')->id() : 'menahem_cart_guest'),
+        storageKey: '{{ auth()->guard('web')->check() ? 'menahem_cart_user_' . auth()->guard('web')->id() : 'menahem_cart_guest' }}',
         init() {
             try {
                 localStorage.removeItem('menahem_cart');

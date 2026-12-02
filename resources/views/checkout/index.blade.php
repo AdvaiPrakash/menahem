@@ -88,7 +88,7 @@
                 }
 
                 // Cart Checkout mode: Server-side user/guest cart is authoritative
-                const cartKey = @json(auth()->guard('web')->check() ? 'menahem_cart_user_' . auth()->guard('web')->id() : 'menahem_cart_guest');
+                const cartKey = '{{ auth()->guard('web')->check() ? 'menahem_cart_user_' . auth()->guard('web')->id() : 'menahem_cart_guest' }}';
                 try {
                     localStorage.removeItem('menahem_cart');
                     const saved = localStorage.getItem(cartKey);
