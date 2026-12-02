@@ -39,9 +39,8 @@ return [
             ['label' => 'Home', 'url' => '#hero'],
             ['label' => 'Shop', 'url' => '#shop-categories', 'has_dropdown' => true],
             ['label' => 'Collections', 'url' => '#collections'],
-            ['label' => 'Best Sellers', 'url' => '/products'],
-            ['label' => 'New Arrivals', 'url' => '#new-arrivals'],
-            ['label' => 'About', 'url' => '#about'],
+            ['label' => 'Clearance Sale', 'url' => '#clearance-sale'],
+            ['label' => 'Our Story', 'url' => '#about'],
         ],
         'shop_categories' => [
             ['name' => 'Bedsheets & Dohars', 'slug' => 'bedsheets-dohars', 'count' => 'Dohars, Quilts, Comforters', 'badge' => '100% Cotton'],
@@ -1004,8 +1003,7 @@ return [
         'description' => 'Explore thoughtfully curated home essentials designed to make every corner of your home more beautiful, comfortable, and welcoming.',
         'shop_links' => [
             ['label' => 'All Products', 'url' => '#all-products'],
-            ['label' => 'Best Sellers', 'url' => '/products'],
-            ['label' => 'New Arrivals', 'url' => '#new-arrivals'],
+            ['label' => 'Clearance Sale', 'url' => '#clearance-sale'],
             ['label' => 'Curtains & Drapes', 'url' => '#curtains'],
             ['label' => 'Towels & Bath', 'url' => '#towels'],
             ['label' => 'Table Linen', 'url' => '#table-linen'],

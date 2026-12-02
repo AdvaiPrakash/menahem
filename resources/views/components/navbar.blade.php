@@ -143,12 +143,12 @@
                     Collections
                 </a>
 
-                <a href="{{ route('products.index') }}" class="text-sm font-medium text-white/85 hover:text-white transition-colors">
-                    Best Sellers
+                <a href="{{ route('home') }}#clearance-sale" class="text-sm font-medium text-white/85 hover:text-white transition-colors">
+                    Clearance Sale
                 </a>
 
-                <a href="{{ route('products.index') }}" class="text-sm font-medium text-white/85 hover:text-white transition-colors">
-                    New Arrivals
+                <a href="{{ route('home') }}#about" class="text-sm font-medium text-white/85 hover:text-white transition-colors">
+                    Our Story
                 </a>
 
                 <a href="{{ route('home') }}#contact" class="text-sm font-medium text-white/85 hover:text-white transition-colors">
@@ -466,6 +466,8 @@
                 <a href="{{ url('/categories/bedsheets-dohars') }}" class="px-3 py-2 text-sm font-medium text-white/85 hover:text-white hover:bg-white/10 rounded-md">Bedsheets & Dohars</a>
                 <a href="{{ url('/categories/rugs') }}" class="px-3 py-2 text-sm font-medium text-white/85 hover:text-white hover:bg-white/10 rounded-md">Rugs</a>
                 <a href="{{ route('products.index') }}" class="px-3 py-2 text-sm font-medium text-white/85 hover:text-white hover:bg-white/10 rounded-md">All Products</a>
+                <a href="{{ route('home') }}#clearance-sale" @click="mobileMenuOpen = false" class="px-3 py-2 text-sm font-medium text-white/85 hover:text-white hover:bg-white/10 rounded-md">Clearance Sale</a>
+                <a href="{{ route('home') }}#about" @click="mobileMenuOpen = false" class="px-3 py-2 text-sm font-medium text-white/85 hover:text-white hover:bg-white/10 rounded-md">Our Story</a>
                 <a href="{{ route('home') }}#contact" class="px-3 py-2 text-sm font-medium text-white/85 hover:text-white hover:bg-white/10 rounded-md">Contact Us</a>
 
                 <!-- Mobile Account Card -->
