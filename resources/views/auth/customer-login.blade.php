@@ -38,7 +38,7 @@
             @csrf
             <div>
                 <label class="block text-xs font-semibold text-[#2B3326] uppercase tracking-wider mb-1.5">Email Address / Username</label>
-                <input type="email" name="email" value="{{ old('email') }}" required placeholder="aditi@example.com"
+                <input type="text" name="email" value="{{ old('email') }}" required placeholder="aditi@example.com"
                        class="w-full px-4 py-2.5 rounded-lg border border-neutral-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#74826B]/20 focus:border-[#74826B]">
             </div>
 
@@ -68,7 +68,7 @@
             </p>
             <p>
                 <a href="{{ route('home') }}"
-                   onclick="try{localStorage.setItem('menahem_guest_acknowledged','true');}catch(e){}"
+                   onclick="try{sessionStorage.setItem('menahem_guest_mode','true');localStorage.removeItem('menahem_guest_acknowledged');fetch('{{ route('guest.start') }}',{method:'POST',headers:{'X-CSRF-TOKEN':'{{ csrf_token() }}','Accept':'application/json'}});}catch(e){}"
                    class="text-[#5C6654] hover:text-[#2B3326] font-medium">
                     Continue as Guest &rarr;
                 </a>

@@ -20,11 +20,18 @@
     x-data="{
         open: false,
         items: [],
+        isAuthenticated: {{ auth()->guard('web')->check() ? 'true' : 'false' }},
         storageKey: '{{ auth()->guard('web')->check() ? 'menahem_cart_user_' . auth()->guard('web')->id() : 'menahem_cart_guest' }}',
+        getStorage() {
+            return this.isAuthenticated ? localStorage : sessionStorage;
+        },
         init() {
             try {
                 localStorage.removeItem('menahem_cart');
-                const saved = localStorage.getItem(this.storageKey);
+                if (!this.isAuthenticated) {
+                    localStorage.removeItem('menahem_cart_guest');
+                }
+                const saved = this.getStorage().getItem(this.storageKey);
                 if (saved) {
                     const parsed = JSON.parse(saved);
                     if (Array.isArray(parsed)) {
@@ -43,11 +50,20 @@
                 }
             }).catch(() => {});
 
+            window.addEventListener('guest-mode-ended', () => {
+                this.items = [];
+                this.open = false;
+                try {
+                    sessionStorage.removeItem('menahem_cart_guest');
+                } catch(e) {}
+                this.broadcastCart(false);
+            });
+
             this.broadcastCart(false);
         },
         broadcastCart(syncWithServer = true) {
             try {
-                localStorage.setItem(this.storageKey, JSON.stringify(this.items));
+                this.getStorage().setItem(this.storageKey, JSON.stringify(this.items));
             } catch(e) {}
             window.dispatchEvent(new CustomEvent('cart-updated', { 
                 detail: { count: this.count, items: this.items } 
@@ -335,7 +351,7 @@
                 <!-- Online Store Checkout Button -->
                 <a
                     href="{{ route('checkout.index') }}"
-                    @click="try { localStorage.setItem('menahem_cart', JSON.stringify(items)); } catch(e){}"
+                    @click="broadcastCart(false)"
                     :class="items.length === 0 ? 'opacity-50 pointer-events-none' : ''"
                     class="w-full flex items-center justify-center gap-2 py-3.5 px-6 rounded-lg bg-[#384230] hover:bg-[#2C3424] text-white text-sm font-bold tracking-wide transition-all shadow-md hover:shadow-lg mb-2 cursor-pointer"
                 >

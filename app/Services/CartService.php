@@ -83,6 +83,29 @@ class CartService
     }
 
     /**
+     * Clear all temporary guest cart, wishlist, and session token data when a guest session ends.
+     */
+    public function clearGuestSessionData(Request $request): void
+    {
+        $tokens = array_values(array_unique(array_filter([
+            $request->hasSession() ? (string) $request->session()->get('guest_cart_token', '') : '',
+            (string) $request->cookie(self::GUEST_COOKIE_NAME, ''),
+            (string) ($request->header('X-Guest-Token') ?: $request->input('guest_token', '')),
+        ], fn (string $token): bool => strlen($token) >= 16)));
+
+        if ($tokens !== []) {
+            CartItem::whereIn('guest_token', $tokens)->whereNull('user_id')->delete();
+            Wishlist::whereIn('guest_token', $tokens)->whereNull('user_id')->delete();
+        }
+
+        if ($request->hasSession()) {
+            $request->session()->forget(['guest_cart_token', 'guest_mode', 'guest_name']);
+        }
+
+        Cookie::queue(Cookie::forget(self::GUEST_COOKIE_NAME));
+    }
+
+    /**
      * Get all active cart items for the given user or guest session.
      *
      * @return Collection<int, CartItem>

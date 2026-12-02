@@ -88,10 +88,15 @@
                 }
 
                 // Cart Checkout mode: Server-side user/guest cart is authoritative
+                const isAuth = {{ auth()->guard('web')->check() ? 'true' : 'false' }};
                 const cartKey = '{{ auth()->guard('web')->check() ? 'menahem_cart_user_' . auth()->guard('web')->id() : 'menahem_cart_guest' }}';
+                const cartStorage = isAuth ? localStorage : sessionStorage;
                 try {
                     localStorage.removeItem('menahem_cart');
-                    const saved = localStorage.getItem(cartKey);
+                    if (!isAuth) {
+                        localStorage.removeItem('menahem_cart_guest');
+                    }
+                    const saved = cartStorage.getItem(cartKey);
                     if (saved) {
                         const parsed = JSON.parse(saved);
                         if (Array.isArray(parsed)) {
@@ -105,7 +110,7 @@
                 }).then(r => r.json()).then(data => {
                     if (data && data.success && Array.isArray(data.items)) {
                         this.items = data.items;
-                        try { localStorage.setItem(cartKey, JSON.stringify(data.items)); } catch(e) {}
+                        try { cartStorage.setItem(cartKey, JSON.stringify(data.items)); } catch(e) {}
                         this.calculateBreakdown();
                     }
                 }).catch(() => {});
@@ -441,6 +446,7 @@
                                         try {
                                             localStorage.removeItem('menahem_cart');
                                             localStorage.removeItem('menahem_cart_guest');
+                                            sessionStorage.removeItem('menahem_cart_guest');
                                             @if(auth()->guard('web')->check())
                                                 localStorage.removeItem('menahem_cart_user_{{ auth()->guard('web')->id() }}');
                                             @endif
@@ -539,8 +545,8 @@
                                 <a href="{{ route('customer.login') }}" class="text-[#74826B] font-semibold hover:underline">Log in for faster checkout</a>
                             </div>
                         @else
-                            <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
-                                Logged in as {{ Auth::user()->name }}
+                            <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 max-w-[200px] truncate inline-block">
+                                Logged in as {{ explode(' ', trim(Auth::user()->name))[0] }}
                             </span>
                         @endguest
                     </div>
@@ -548,9 +554,13 @@
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div class="sm:col-span-2">
                             <label class="block text-xs font-semibold text-[#2B3326] uppercase tracking-wider mb-1.5">
-                                Full Name <span class="text-rose-500">*</span>
+                                @guest
+                                    First Name <span class="text-rose-500">*</span>
+                                @else
+                                    Full Name <span class="text-rose-500">*</span>
+                                @endguest
                             </label>
-                            <input type="text" x-model="customerName" placeholder="e.g. Aditi Sharma" required
+                            <input type="text" x-model="customerName" placeholder="@guest e.g. Aditi @else e.g. Aditi Sharma @endguest" required
                                    class="w-full px-4 py-2.5 rounded-lg border border-neutral-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#74826B]/20 focus:border-[#74826B]">
                         </div>
 

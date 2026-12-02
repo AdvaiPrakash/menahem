@@ -7,6 +7,7 @@ use App\Http\Controllers\Admin\CategoryController as AdminCategoryController;
 use App\Http\Controllers\Admin\ClearanceSaleController as AdminClearanceSaleController;
 use App\Http\Controllers\Admin\CouponController as AdminCouponController;
 use App\Http\Controllers\Admin\CustomerLeadController as AdminCustomerLeadController;
+use App\Http\Controllers\Admin\CustomerUserController as AdminCustomerUserController;
 use App\Http\Controllers\Admin\DashboardController as AdminDashboardController;
 use App\Http\Controllers\Admin\InquiryController as AdminInquiryController;
 use App\Http\Controllers\Admin\ManualBillingController as AdminManualBillingController;
@@ -87,6 +88,9 @@ Route::post('/api/webhooks/razorpay', [RazorpayWebhookController::class, 'handle
 | Customer Authentication & Google OAuth
 |--------------------------------------------------------------------------
 */
+
+Route::post('/guest/start', [CustomerAuthController::class, 'startGuestSession'])->name('guest.start');
+Route::post('/guest/end', [CustomerAuthController::class, 'endGuestSession'])->name('guest.end');
 
 Route::middleware('guest')->group(function () {
     Route::get('/customer/login', [CustomerAuthController::class, 'showLoginForm'])->name('customer.login');
@@ -198,6 +202,9 @@ Route::prefix('admin')->name('admin.')->middleware(['web', 'admin'])->group(func
         Route::get('/settings/shipping', [AdminShippingSettingController::class, 'index'])->name('settings.shipping');
         Route::post('/settings/shipping', [AdminShippingSettingController::class, 'update'])->name('settings.shipping.update');
         Route::resource('users', AdminUserController::class)->except(['show']);
+        Route::get('/customers', [AdminCustomerUserController::class, 'index'])->name('customers.index');
+        Route::get('/customers/{user}', [AdminCustomerUserController::class, 'show'])->name('customers.show');
+        Route::put('/customers/{user}/password', [AdminCustomerUserController::class, 'updatePassword'])->name('customers.password');
     });
 });
 

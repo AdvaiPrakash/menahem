@@ -5,12 +5,14 @@ namespace App\Http\Controllers\Auth;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Mail\CustomerSignupOtpMail;
+use App\Models\AdminNotification;
 use App\Models\Setting;
 use App\Models\User;
 use App\Services\CartService;
 use App\Services\CustomerLeadService;
 use App\Services\InquiryReplyService;
 use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -65,29 +67,35 @@ class CustomerAuthController extends Controller
     }
 
     /**
-     * Handle customer login submission.
+     * Handle customer login submission (supports Email Address or Username).
      */
     public function login(Request $request): RedirectResponse
     {
         $credentials = $request->validate([
-            'email' => ['required', 'email'],
+            'email' => ['required', 'string', 'max:255'],
             'password' => ['required', 'string'],
         ]);
 
+        $identifier = strtolower(trim($credentials['email']));
         $remember = $request->boolean('remember');
 
-        if (Auth::guard('web')->attempt(['email' => $credentials['email'], 'password' => $credentials['password']], $remember)) {
-            $user = Auth::guard('web')->user();
+        $user = User::whereRaw('LOWER(email) = ?', [$identifier])
+            ->orWhere(function ($query) use ($identifier): void {
+                $query->where('role', UserRole::Customer)
+                    ->whereRaw('LOWER(name) = ?', [$identifier]);
+            })
+            ->first();
 
-            if (! $user || ! $user->isCustomer()) {
-                Auth::guard('web')->logout();
-
+        if ($user && Hash::check($credentials['password'], (string) $user->password)) {
+            if (! $user->isCustomer()) {
                 return back()->withErrors([
                     'email' => 'Please use the administration portal to sign in.',
-                ])->onlyInput('email');
+                ])->withInput($request->except('password'));
             }
 
+            Auth::guard('web')->login($user, $remember);
             $request->session()->regenerate();
+            $request->session()->forget(['guest_mode', 'guest_name']);
             $user->update(['last_login_at' => Carbon::now()]);
 
             // Sync with customer leads
@@ -105,7 +113,7 @@ class CustomerAuthController extends Controller
 
         return back()->withErrors([
             'email' => 'The provided credentials do not match our customer records.',
-        ])->onlyInput('email');
+        ])->withInput($request->except('password'));
     }
 
     /**
@@ -127,7 +135,7 @@ class CustomerAuthController extends Controller
             $derivedName = Str::title(trim(str_replace(['.', '_', '-'], ' ', $localPart))) ?: 'Customer';
         }
 
-        if (User::where('email', $email)->exists()) {
+        if (User::whereRaw('LOWER(email) = ?', [$email])->exists()) {
             return back()->withInput($request->except('password', 'password_confirmation'))
                 ->withErrors(['email' => 'An account with this email address already exists. Please sign in instead.']);
         }
@@ -274,8 +282,28 @@ class CustomerAuthController extends Controller
 
         Auth::guard('web')->login($user);
         $request->session()->regenerate();
+        $request->session()->forget(['guest_mode', 'guest_name']);
 
         $this->leadService->recordLeadFromUser($user, 'registered');
+
+        if ($user->wasRecentlyCreated) {
+            AdminNotification::create([
+                'event_key' => 'customer_registered:'.$user->id,
+                'type' => 'customer',
+                'event_name' => 'customer_registered',
+                'subject_type' => User::class,
+                'subject_id' => $user->id,
+                'title' => 'New Customer Registered',
+                'message' => "{$user->name} ({$user->email}) verified email and created an account.",
+                'url' => route('admin.customers.show', $user),
+                'payload' => [
+                    'user_id' => $user->id,
+                    'name' => $user->name,
+                    'email' => $user->email,
+                ],
+                'occurred_at' => Carbon::now(),
+            ]);
+        }
 
         $guestToken = $this->cartService->resolveGuestToken($request);
         $this->cartService->mergeGuestCartToUser($guestToken, $user);
@@ -364,6 +392,12 @@ class CustomerAuthController extends Controller
             return;
         }
 
+        if (config('mail.default') !== 'smtp') {
+            Mail::to($toAddress, $customerName)->send($mailable);
+
+            return;
+        }
+
         $health = $this->inquiryReplyService->getSmtpHealth();
         if (! $health['ready']) {
             throw new \RuntimeException(implode(' ', $health['issues']));
@@ -373,13 +407,47 @@ class CustomerAuthController extends Controller
     }
 
     /**
+     * Explicitly activate a temporary guest browsing session.
+     */
+    public function startGuestSession(Request $request): JsonResponse|RedirectResponse
+    {
+        if (Auth::guard('web')->check()) {
+            $request->session()->forget(['guest_mode', 'guest_name']);
+
+            return $request->expectsJson()
+                ? response()->json(['success' => true, 'authenticated' => true, 'guest_mode' => false])
+                : back();
+        }
+
+        $request->session()->put('guest_mode', true);
+        $this->cartService->resolveGuestToken($request);
+
+        return $request->expectsJson()
+            ? response()->json(['success' => true, 'authenticated' => false, 'guest_mode' => true])
+            : back();
+    }
+
+    /**
+     * End the temporary guest session and clear guest-specific cart, wishlist, and status.
+     */
+    public function endGuestSession(Request $request): JsonResponse|RedirectResponse
+    {
+        $this->cartService->clearGuestSessionData($request);
+        $request->session()->forget(['guest_mode', 'guest_name']);
+
+        return $request->expectsJson()
+            ? response()->json(['success' => true, 'guest_mode' => false])
+            : back()->with('success', 'Guest session ended.');
+    }
+
+    /**
      * Customer Logout.
      */
     public function logout(Request $request): RedirectResponse
     {
         Auth::guard('web')->logout();
-        $this->cartService->rotateGuestToken($request);
-        $request->session()->forget('checkout_orders');
+        $this->cartService->clearGuestSessionData($request);
+        $request->session()->forget(['checkout_orders', 'guest_mode', 'guest_name']);
         $request->session()->regenerateToken();
 
         return redirect()->route('home')->with('success', 'You have been signed out.');
@@ -527,6 +595,7 @@ class CustomerAuthController extends Controller
             }
 
             Auth::guard('web')->login($user, true);
+            $request->session()->forget(['guest_mode', 'guest_name']);
 
             // Sync with Customer Leads CRM
             $this->leadService->recordLeadFromUser($user, 'google');

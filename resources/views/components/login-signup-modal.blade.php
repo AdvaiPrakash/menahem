@@ -1,32 +1,76 @@
-<!--
-  LOGIN / SIGNUP / GUEST ENTRY MODAL
-  Module 4.1 Requirement:
-  - First-time website entry modal with 3 clean options:
-    1. Login (Email + Password)
-    2. Continue with Google
-    3. Continue as Guest
-  - Guest access: customers browse & checkout without being forced to create an account.
-  - Stored in localStorage so it does not annoy repeating visitors, but easily reopened via navbar user icon.
--->
+@php
+    $hasAuthErrors = Auth::guard('web')->guest() && $errors->any();
+    $initialAuthTab = old('auth_flow') === 'register' ? 'register' : (old('auth_flow') === 'login' ? 'login' : 'options');
+    $serverGuestMode = Auth::guard('web')->guest() && (bool) session('guest_mode', false);
+@endphp
 <div x-data="{
-    modalOpen: false,
-    authTab: 'options', // 'options' | 'login' | 'register'
+    modalOpen: {{ $hasAuthErrors ? 'true' : 'false' }},
+    authTab: '{{ $initialAuthTab }}',
     init() {
-        @guest
-            // Check if customer already acknowledged or dismissed guest prompt
-            const acknowledged = localStorage.getItem('menahem_guest_acknowledged');
-            if (!acknowledged) {
-                // Brief 1.5s delay on initial visit for clean UX
+        @auth('web')
+            try {
+                sessionStorage.removeItem('menahem_guest_mode');
+                sessionStorage.removeItem('menahem_entry_dismissed');
+                sessionStorage.removeItem('menahem_cart_guest');
+                localStorage.removeItem('menahem_guest_acknowledged');
+                localStorage.removeItem('menahem_cart_guest');
+                localStorage.removeItem('menahem_cart');
+            } catch (e) {}
+            return;
+        @endauth
+
+        @guest('web')
+            let activeGuest = false;
+            let dismissed = false;
+            const serverGuestMode = {{ $serverGuestMode ? 'true' : 'false' }};
+            const hasAuthErrors = {{ $hasAuthErrors ? 'true' : 'false' }};
+
+            try {
+                localStorage.removeItem('menahem_guest_acknowledged');
+                localStorage.removeItem('menahem_cart_guest');
+                localStorage.removeItem('menahem_cart');
+                activeGuest = sessionStorage.getItem('menahem_guest_mode') === 'true';
+                dismissed = sessionStorage.getItem('menahem_entry_dismissed') === 'true';
+            } catch (e) {}
+
+            if (!activeGuest && serverGuestMode) {
+                fetch('{{ route('guest.end') }}', {
+                    method: 'POST',
+                    headers: {
+                        'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                        'Accept': 'application/json'
+                    }
+                }).catch(() => {});
+            }
+
+            if (!hasAuthErrors && !activeGuest && !dismissed) {
                 setTimeout(() => {
                     this.modalOpen = true;
-                }, 1200);
+                }, 800);
             }
         @endguest
     },
+    dismissModal() {
+        try {
+            sessionStorage.setItem('menahem_entry_dismissed', 'true');
+        } catch (e) {}
+        this.modalOpen = false;
+    },
     continueAsGuest() {
         try {
-            localStorage.setItem('menahem_guest_acknowledged', 'true');
+            sessionStorage.setItem('menahem_guest_mode', 'true');
+            sessionStorage.removeItem('menahem_entry_dismissed');
+            localStorage.removeItem('menahem_guest_acknowledged');
         } catch (e) {}
+
+        fetch('{{ route('guest.start') }}', {
+            method: 'POST',
+            headers: {
+                'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                'Accept': 'application/json'
+            }
+        }).catch(() => {});
+
         this.modalOpen = false;
         window.dispatchEvent(new CustomEvent('guest-mode-started'));
     },
@@ -34,25 +78,25 @@
         this.authTab = tab;
         this.modalOpen = true;
     }
-}" 
+}"
 @open-auth-modal.window="openModal($event.detail?.tab || 'options')"
 x-cloak
 class="relative z-50">
 
     <!-- Backdrop Overlay -->
-    <div x-show="modalOpen" 
+    <div x-show="modalOpen"
          x-transition:enter="ease-out duration-300"
          x-transition:enter-start="opacity-0"
          x-transition:enter-end="opacity-100"
          x-transition:leave="ease-in duration-200"
          x-transition:leave-start="opacity-100"
          x-transition:leave-end="opacity-0"
-         @click="continueAsGuest()"
+         @click="dismissModal()"
          class="fixed inset-0 bg-[#2B3326]/60 backdrop-blur-xs transition-opacity"
          style="display: none;"></div>
 
     <!-- Modal Box -->
-    <div x-show="modalOpen" 
+    <div x-show="modalOpen"
          x-transition:enter="ease-out duration-300"
          x-transition:enter-start="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
          x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100"
@@ -61,11 +105,11 @@ class="relative z-50">
          x-transition:leave-end="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
          class="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4"
          style="display: none;">
-        
-        <div @click.away="continueAsGuest()" class="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-neutral-200 overflow-hidden relative">
+
+        <div @click.away="dismissModal()" class="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-neutral-200 overflow-hidden relative">
             <!-- Close Button -->
-            <button type="button" 
-                    @click="continueAsGuest()"
+            <button type="button"
+                    @click="dismissModal()"
                     aria-label="Close"
                     class="absolute top-4 right-4 w-8 h-8 rounded-full bg-neutral-100 hover:bg-neutral-200 text-[#2B3326] flex items-center justify-center font-bold text-sm cursor-pointer transition-colors z-10">
                 ✕
@@ -74,8 +118,8 @@ class="relative z-50">
             <!-- Brand Header -->
             <div class="bg-[#384230] p-6 text-center text-white relative">
                 <img src="{{ asset('images/logo.png') }}" alt="Menahem" class="w-12 h-12 mx-auto object-contain mb-2">
-                <h3 class="font-serif text-xl font-bold tracking-wide">Welcome to Menahem</h3>
-                <p class="text-xs text-[#B5C1A5] mt-1 font-medium">Comfort, Style & Beauty in Every Detail</p>
+                <h3 class="font-serif text-xl font-bold tracking-wide">Would you like to sign in?</h3>
+                <p class="text-xs text-[#B5C1A5] mt-1 font-medium">Comfort, Style &amp; Beauty in Every Detail</p>
             </div>
 
             <!-- Tab 1: Four Primary Options (Sign In, Create Account, Continue with Google, Continue as Guest) -->
@@ -118,7 +162,7 @@ class="relative z-50">
                     <div class="flex-grow border-t border-neutral-200"></div>
                 </div>
 
-                <!-- 4. Continue as Guest (Browsing session without redirect to checkout) -->
+                <!-- 4. Continue as Guest (Final option) -->
                 <button type="button"
                         @click="continueAsGuest()"
                         class="w-full py-3 px-4 rounded-xl border border-neutral-300 text-[#2B3326] hover:bg-neutral-50 text-xs sm:text-sm font-bold transition-colors cursor-pointer flex items-center justify-center gap-2">
@@ -127,17 +171,24 @@ class="relative z-50">
                 </button>
 
                 <p class="text-[11px] text-center text-[#5C6654] pt-0.5">
-                    Browse freely as a Guest User and proceed to checkout whenever you're ready.
+                    Browse temporarily as a Guest User for this session and proceed to checkout whenever you're ready.
                 </p>
             </div>
 
-            <!-- Tab 2: Customer Email Login -->
+            <!-- Tab 2: Customer Email / Username Login -->
             <div x-show="authTab === 'login'" class="p-6 sm:p-8 space-y-4">
+                @if($hasAuthErrors && old('auth_flow') !== 'register')
+                    <div class="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs">
+                        {{ $errors->first() }}
+                    </div>
+                @endif
+
                 <form action="{{ route('customer.login.submit') }}" method="POST" class="space-y-4">
                     @csrf
+                    <input type="hidden" name="auth_flow" value="login">
                     <div>
                         <label class="block text-xs font-semibold text-[#2B3326] uppercase tracking-wider mb-1.5">Email Address / Username</label>
-                        <input type="email" name="email" required placeholder="aditi@example.com"
+                        <input type="text" name="email" value="{{ old('auth_flow') !== 'register' ? old('email') : '' }}" required placeholder="aditi@example.com"
                                class="w-full px-4 py-2.5 rounded-lg border border-neutral-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#74826B]/20 focus:border-[#74826B]">
                     </div>
 
@@ -175,11 +226,18 @@ class="relative z-50">
 
             <!-- Tab 3: Create Account (Email OTP Flow) -->
             <div x-show="authTab === 'register'" class="p-6 sm:p-8 space-y-4">
+                @if($hasAuthErrors && old('auth_flow') === 'register')
+                    <div class="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs">
+                        {{ $errors->first() }}
+                    </div>
+                @endif
+
                 <form action="{{ route('customer.register.submit') }}" method="POST" class="space-y-4">
                     @csrf
+                    <input type="hidden" name="auth_flow" value="register">
                     <div>
-                        <label class="block text-xs font-semibold text-[#2B3326] uppercase tracking-wider mb-1.5">Email Address</label>
-                        <input type="email" name="email" required placeholder="priya@example.com"
+                        <label class="block text-xs font-semibold text-[#2B3326] uppercase tracking-wider mb-1.5">Email Address / Username</label>
+                        <input type="email" name="email" value="{{ old('auth_flow') === 'register' ? old('email') : '' }}" required placeholder="priya@example.com"
                                class="w-full px-4 py-2.5 rounded-lg border border-neutral-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#74826B]/20 focus:border-[#74826B]">
                     </div>
 
@@ -190,7 +248,7 @@ class="relative z-50">
                     </div>
 
                     <div>
-                        <label class="block text-xs font-semibold text-[#2B3326] uppercase tracking-wider mb-1.5">Re-enter Password</label>
+                        <label class="block text-xs font-semibold text-[#2B3326] uppercase tracking-wider mb-1.5">Confirm Password</label>
                         <input type="password" name="password_confirmation" required minlength="8" placeholder="••••••••"
                                class="w-full px-4 py-2.5 rounded-lg border border-neutral-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#74826B]/20 focus:border-[#74826B]">
                     </div>

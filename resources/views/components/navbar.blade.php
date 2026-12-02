@@ -20,12 +20,27 @@
             init() {
                 this.syncCartCount();
                 this.syncWishlistCount();
-                try {
-                    this.guestMode = localStorage.getItem('menahem_guest_acknowledged') === 'true';
-                } catch (e) {}
+                @auth('web')
+                    this.guestMode = false;
+                    try {
+                        sessionStorage.removeItem('menahem_guest_mode');
+                        sessionStorage.removeItem('menahem_entry_dismissed');
+                        localStorage.removeItem('menahem_guest_acknowledged');
+                    } catch (e) {}
+                @else
+                    try {
+                        localStorage.removeItem('menahem_guest_acknowledged');
+                        this.guestMode = sessionStorage.getItem('menahem_guest_mode') === 'true';
+                    } catch (e) {}
+                @endauth
 
                 window.addEventListener('guest-mode-started', () => {
                     this.guestMode = true;
+                });
+                window.addEventListener('guest-mode-ended', () => {
+                    this.guestMode = false;
+                    this.cartCount = 0;
+                    this.wishlistCount = 0;
                 });
                 window.addEventListener('cart-updated', (e) => {
                     this.cartCount = e.detail && typeof e.detail.count !== 'undefined' ? e.detail.count : this.cartCount;
@@ -41,17 +56,52 @@
             },
             startGuestMode() {
                 try {
-                    localStorage.setItem('menahem_guest_acknowledged', 'true');
+                    sessionStorage.setItem('menahem_guest_mode', 'true');
+                    sessionStorage.removeItem('menahem_entry_dismissed');
+                    localStorage.removeItem('menahem_guest_acknowledged');
                 } catch (e) {}
+                fetch('{{ route('guest.start') }}', {
+                    method: 'POST',
+                    headers: {
+                        'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                        'Accept': 'application/json'
+                    }
+                }).catch(() => {});
                 this.guestMode = true;
                 this.userMenuOpen = false;
                 this.mobileMenuOpen = false;
                 window.dispatchEvent(new CustomEvent('guest-mode-started'));
             },
+            endGuestMode() {
+                try {
+                    sessionStorage.removeItem('menahem_guest_mode');
+                    sessionStorage.removeItem('menahem_entry_dismissed');
+                    sessionStorage.removeItem('menahem_cart_guest');
+                    sessionStorage.removeItem('menahem_buy_now');
+                    localStorage.removeItem('menahem_guest_acknowledged');
+                    localStorage.removeItem('menahem_cart_guest');
+                    localStorage.removeItem('menahem_cart');
+                } catch (e) {}
+                fetch('{{ route('guest.end') }}', {
+                    method: 'POST',
+                    headers: {
+                        'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                        'Accept': 'application/json'
+                    }
+                }).catch(() => {});
+                this.guestMode = false;
+                this.cartCount = 0;
+                this.wishlistCount = 0;
+                this.userMenuOpen = false;
+                this.mobileMenuOpen = false;
+                window.dispatchEvent(new CustomEvent('guest-mode-ended'));
+            },
             syncCartCount() {
                 try {
+                    const isAuth = {{ auth()->guard('web')->check() ? 'true' : 'false' }};
                     const key = '{{ auth()->guard('web')->check() ? 'menahem_cart_user_' . auth()->guard('web')->id() : 'menahem_cart_guest' }}';
-                    const raw = localStorage.getItem(key);
+                    const storage = isAuth ? localStorage : sessionStorage;
+                    const raw = storage.getItem(key);
                     if (raw) {
                         const items = JSON.parse(raw);
                         if (Array.isArray(items)) {
@@ -329,9 +379,17 @@
 
                             <div class="pt-2.5 mt-2.5 border-t border-neutral-100 text-center">
                                 <button type="button"
+                                        x-show="!guestMode"
                                         @click="startGuestMode()"
                                         class="w-full py-1.5 text-[11px] text-[#74826B] font-bold hover:underline cursor-pointer">
                                     Continue as Guest &rarr;
+                                </button>
+                                <button type="button"
+                                        x-show="guestMode"
+                                        x-cloak
+                                        @click="endGuestMode()"
+                                        class="w-full py-1.5 text-[11px] text-rose-600 font-bold hover:underline cursor-pointer">
+                                    End Guest Session
                                 </button>
                             </div>
                         </div>
@@ -523,9 +581,17 @@
                                 <span>Continue with Google</span>
                             </a>
                             <button type="button"
+                                    x-show="!guestMode"
                                     @click="startGuestMode()"
                                     class="w-full py-2 px-3 text-center border border-white/25 hover:bg-white/10 rounded-lg text-xs font-semibold text-white/90 cursor-pointer">
                                 Continue as Guest
+                            </button>
+                            <button type="button"
+                                    x-show="guestMode"
+                                    x-cloak
+                                    @click="endGuestMode()"
+                                    class="w-full py-2 px-3 text-center border border-rose-300/40 hover:bg-rose-500/20 rounded-lg text-xs font-semibold text-rose-200 cursor-pointer">
+                                End Guest Session
                             </button>
                         </div>
                     @endauth
