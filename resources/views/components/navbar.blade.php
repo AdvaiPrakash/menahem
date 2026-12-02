@@ -16,10 +16,17 @@
             searchQuery: '',
             userMenuOpen: false,
             mobileMenuOpen: false,
+            guestMode: false,
             init() {
                 this.syncCartCount();
                 this.syncWishlistCount();
+                try {
+                    this.guestMode = localStorage.getItem('menahem_guest_acknowledged') === 'true';
+                } catch (e) {}
 
+                window.addEventListener('guest-mode-started', () => {
+                    this.guestMode = true;
+                });
                 window.addEventListener('cart-updated', (e) => {
                     this.cartCount = e.detail && typeof e.detail.count !== 'undefined' ? e.detail.count : this.cartCount;
                 });
@@ -32,9 +39,19 @@
                     }
                 });
             },
+            startGuestMode() {
+                try {
+                    localStorage.setItem('menahem_guest_acknowledged', 'true');
+                } catch (e) {}
+                this.guestMode = true;
+                this.userMenuOpen = false;
+                this.mobileMenuOpen = false;
+                window.dispatchEvent(new CustomEvent('guest-mode-started'));
+            },
             syncCartCount() {
                 try {
-                    const raw = localStorage.getItem('menahem_cart');
+                    const key = @json(auth()->guard('web')->check() ? 'menahem_cart_user_' . auth()->guard('web')->id() : 'menahem_cart_guest');
+                    const raw = localStorage.getItem(key);
                     if (raw) {
                         const items = JSON.parse(raw);
                         if (Array.isArray(items)) {
@@ -238,7 +255,7 @@
 
                             <!-- Sign Out -->
                             <div class="pt-2 mt-1.5 border-t border-neutral-100">
-                                <form method="POST" action="{{ route('customer.logout') }}">
+                                <form method="POST" action="{{ route('customer.logout') }}" onsubmit="try{Object.keys(localStorage).forEach(k=>{if(k.startsWith('menahem_cart'))localStorage.removeItem(k);});sessionStorage.removeItem('menahem_buy_now');}catch(e){}">
                                     @csrf
                                     <button type="submit" 
                                             class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-rose-600 hover:bg-rose-50 text-xs font-bold transition-colors cursor-pointer text-left">
@@ -262,7 +279,7 @@
                             <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
                             </svg>
-                            <span class="hidden xl:inline text-xs font-semibold text-white/90">Sign In</span>
+                            <span class="hidden xl:inline text-xs font-semibold text-white/90" x-text="guestMode ? 'Guest User' : 'Sign In'">Sign In</span>
                         </button>
 
                         <!-- Guest Dropdown Panel -->
@@ -278,7 +295,10 @@
                             class="absolute right-0 mt-2 w-64 bg-white rounded-2xl shadow-2xl border border-neutral-200/80 p-3.5 z-50 text-[#2B3326]"
                         >
                             <div class="pb-2.5 mb-2.5 border-b border-neutral-100">
-                                <h4 class="text-xs font-bold text-[#2B3326] uppercase tracking-wider">Welcome to Menahem</h4>
+                                <div class="flex items-center justify-between gap-2">
+                                    <h4 class="text-xs font-bold text-[#2B3326] uppercase tracking-wider" x-text="guestMode ? 'Guest User' : 'Welcome to Menahem'">Welcome to Menahem</h4>
+                                    <span x-show="guestMode" x-cloak class="px-1.5 py-0.5 rounded bg-neutral-100 text-[9px] font-bold uppercase tracking-wider text-[#5C6654]">Guest</span>
+                                </div>
                                 <p class="text-[11px] text-[#5C6654] mt-0.5">Sign in to track orders, save addresses, and download invoices.</p>
                             </div>
 
@@ -308,11 +328,11 @@
                             </div>
 
                             <div class="pt-2.5 mt-2.5 border-t border-neutral-100 text-center">
-                                <a href="{{ route('checkout.index') }}" 
-                                   @click="userMenuOpen = false"
-                                   class="text-[11px] text-[#74826B] font-bold hover:underline">
-                                    Instant Guest Checkout &rarr;
-                                </a>
+                                <button type="button"
+                                        @click="startGuestMode()"
+                                        class="w-full py-1.5 text-[11px] text-[#74826B] font-bold hover:underline cursor-pointer">
+                                    Continue as Guest &rarr;
+                                </button>
                             </div>
                         </div>
                     @endauth
@@ -478,7 +498,7 @@
                         </div>
                     @else
                         <div class="bg-white/10 rounded-xl p-3 text-white space-y-2">
-                            <p class="text-xs font-bold">Customer Account</p>
+                            <p class="text-xs font-bold" x-text="guestMode ? 'Guest User' : 'Customer Account'">Customer Account</p>
                             <div class="grid grid-cols-2 gap-2">
                                 <button type="button" 
                                         @click="mobileMenuOpen = false; $dispatch('open-auth-modal', { tab: 'login' })" 
@@ -488,7 +508,7 @@
                                 <button type="button" 
                                         @click="mobileMenuOpen = false; $dispatch('open-auth-modal', { tab: 'register' })" 
                                         class="py-2 px-3 text-center bg-white/20 hover:bg-white/30 rounded-lg text-xs font-bold text-white cursor-pointer">
-                                    Register
+                                    Create Account
                                 </button>
                             </div>
                             <a href="{{ route('auth.google', ['source' => 'navbar', 'redirect' => request()->getRequestUri()]) }}" class="w-full flex items-center justify-center gap-2 py-2 px-3 bg-white text-[#2B3326] rounded-lg text-xs font-semibold">
@@ -498,8 +518,13 @@
                                     <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
                                     <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
                                 </svg>
-                                <span>Google Sign In</span>
+                                <span>Continue with Google</span>
                             </a>
+                            <button type="button"
+                                    @click="startGuestMode()"
+                                    class="w-full py-2 px-3 text-center border border-white/25 hover:bg-white/10 rounded-lg text-xs font-semibold text-white/90 cursor-pointer">
+                                Continue as Guest
+                            </button>
                         </div>
                     @endauth
                 </div>

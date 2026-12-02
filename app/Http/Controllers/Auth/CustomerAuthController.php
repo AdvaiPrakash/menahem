@@ -93,9 +93,10 @@ class CustomerAuthController extends Controller
             // Sync with customer leads
             $this->leadService->recordLeadFromUser($user, $user->customer_type ?: 'registered');
 
-            // Merge guest cart with customer account
+            // Merge guest cart with customer account, then rotate guest token so it cannot be reused
             $guestToken = $this->cartService->resolveGuestToken($request);
             $this->cartService->mergeGuestCartToUser($guestToken, $user);
+            $this->cartService->rotateGuestToken($request);
 
             // Redirect to intended or account
             return redirect()->intended(route('account.orders'))
@@ -113,13 +114,18 @@ class CustomerAuthController extends Controller
     public function register(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
+            'name' => ['nullable', 'string', 'max:255'],
             'email' => ['required', 'string', 'email', 'max:255'],
             'phone' => ['nullable', 'string', 'max:30'],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
         ]);
 
         $email = strtolower(trim($validated['email']));
+        $derivedName = trim((string) ($validated['name'] ?? ''));
+        if ($derivedName === '') {
+            $localPart = strstr($email, '@', true) ?: 'Customer';
+            $derivedName = Str::title(trim(str_replace(['.', '_', '-'], ' ', $localPart))) ?: 'Customer';
+        }
 
         if (User::where('email', $email)->exists()) {
             return back()->withInput($request->except('password', 'password_confirmation'))
@@ -131,7 +137,7 @@ class CustomerAuthController extends Controller
         $now = Carbon::now();
 
         $pendingData = [
-            'name' => trim($validated['name']),
+            'name' => $derivedName,
             'email' => $email,
             'phone' => ! empty($validated['phone']) ? trim((string) $validated['phone']) : null,
             'password_hash' => Hash::make($validated['password']),
@@ -273,6 +279,7 @@ class CustomerAuthController extends Controller
 
         $guestToken = $this->cartService->resolveGuestToken($request);
         $this->cartService->mergeGuestCartToUser($guestToken, $user);
+        $this->cartService->rotateGuestToken($request);
 
         return redirect()->intended(route('account.orders'))
             ->with('success', 'Email verified and your customer account has been created!');
@@ -371,6 +378,8 @@ class CustomerAuthController extends Controller
     public function logout(Request $request): RedirectResponse
     {
         Auth::guard('web')->logout();
+        $this->cartService->rotateGuestToken($request);
+        $request->session()->forget('checkout_orders');
         $request->session()->regenerateToken();
 
         return redirect()->route('home')->with('success', 'You have been signed out.');
@@ -525,6 +534,7 @@ class CustomerAuthController extends Controller
             // Merge guest cart with customer account (preserving checkout session data)
             $guestToken = $this->cartService->resolveGuestToken($request);
             $this->cartService->mergeGuestCartToUser($guestToken, $user);
+            $this->cartService->rotateGuestToken($request);
 
             $redirectTarget = (string) $request->session()->pull('google_oauth_redirect', '');
             $request->session()->forget('google_oauth_state');

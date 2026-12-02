@@ -24,8 +24,11 @@
         @endguest
     },
     continueAsGuest() {
-        localStorage.setItem('menahem_guest_acknowledged', 'true');
+        try {
+            localStorage.setItem('menahem_guest_acknowledged', 'true');
+        } catch (e) {}
         this.modalOpen = false;
+        window.dispatchEvent(new CustomEvent('guest-mode-started'));
     },
     openModal(tab = 'options') {
         this.authTab = tab;
@@ -75,14 +78,30 @@ class="relative z-50">
                 <p class="text-xs text-[#B5C1A5] mt-1 font-medium">Comfort, Style & Beauty in Every Detail</p>
             </div>
 
-            <!-- Tab 1: Three Primary Options (Login, Google, Continue as Guest) -->
-            <div x-show="authTab === 'options'" class="p-6 sm:p-8 space-y-4">
-                <p class="text-xs text-center text-[#5C6654] font-medium mb-2">
-                    How would you like to explore our luxury home essentials today?
+            <!-- Tab 1: Four Primary Options (Sign In, Create Account, Continue with Google, Continue as Guest) -->
+            <div x-show="authTab === 'options'" class="p-6 sm:p-8 space-y-3">
+                <p class="text-xs text-center text-[#5C6654] font-medium mb-1">
+                    Choose how you would like to continue:
                 </p>
 
-                <!-- 1. Google Authentication -->
-                <a href="{{ request()->routeIs('checkout.index') ? route('auth.google', ['source' => 'checkout', 'redirect' => request()->getRequestUri()]) : route('auth.google', ['source' => 'modal', 'redirect' => request()->getRequestUri()]) }}" 
+                <!-- 1. Sign In -->
+                <button type="button"
+                        @click="authTab = 'login'"
+                        class="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#384230] hover:bg-[#2C3424] text-white text-xs sm:text-sm font-bold shadow-xs transition-all cursor-pointer">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 12a4 4 0 10-8 0 4 4 0 008 0zm0 0v1.5a2.5 2.5 0 005 0V12a9 9 0 10-9 9m4.5-1.206a8.959 8.959 0 01-4.5 1.207"/></svg>
+                    <span>Sign In</span>
+                </button>
+
+                <!-- 2. Create Account -->
+                <button type="button"
+                        @click="authTab = 'register'"
+                        class="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#FAF8F5] hover:bg-[#F0EDE6] text-[#2B3326] border border-[#384230]/25 text-xs sm:text-sm font-bold shadow-2xs transition-all cursor-pointer">
+                    <svg class="w-4 h-4 text-[#384230]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"/></svg>
+                    <span>Create Account</span>
+                </button>
+
+                <!-- 3. Continue with Google -->
+                <a href="{{ request()->routeIs('checkout.index') ? route('auth.google', ['source' => 'checkout', 'redirect' => request()->getRequestUri()]) : route('auth.google', ['source' => 'modal', 'redirect' => request()->getRequestUri()]) }}"
                    class="w-full flex items-center justify-center gap-3 py-3 px-4 rounded-xl border border-neutral-300 bg-white hover:bg-neutral-50 text-[#2B3326] text-xs sm:text-sm font-bold shadow-2xs transition-all hover:shadow-xs">
                     <svg class="w-4 h-4" viewBox="0 0 24 24">
                         <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
@@ -93,30 +112,22 @@ class="relative z-50">
                     <span>Continue with Google</span>
                 </a>
 
-                <!-- 2. Email Login -->
-                <button type="button" 
-                        @click="authTab = 'login'" 
-                        class="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#384230] hover:bg-[#2C3424] text-white text-xs sm:text-sm font-bold shadow-xs transition-all cursor-pointer">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 12a4 4 0 10-8 0 4 4 0 008 0zm0 0v1.5a2.5 2.5 0 005 0V12a9 9 0 10-9 9m4.5-1.206a8.959 8.959 0 01-4.5 1.207"/></svg>
-                    <span>Sign In with Email</span>
-                </button>
-
-                <div class="relative flex py-2 items-center">
+                <div class="relative flex py-1.5 items-center">
                     <div class="flex-grow border-t border-neutral-200"></div>
                     <span class="flex-shrink mx-3 text-[11px] uppercase tracking-wider text-neutral-400 font-semibold">Or</span>
                     <div class="flex-grow border-t border-neutral-200"></div>
                 </div>
 
-                <!-- 3. Continue as Guest (Unrestricted Access) -->
-                <button type="button" 
-                        @click="continueAsGuest()" 
+                <!-- 4. Continue as Guest (Browsing session without redirect to checkout) -->
+                <button type="button"
+                        @click="continueAsGuest()"
                         class="w-full py-3 px-4 rounded-xl border border-neutral-300 text-[#2B3326] hover:bg-neutral-50 text-xs sm:text-sm font-bold transition-colors cursor-pointer flex items-center justify-center gap-2">
                     <span>Continue as Guest</span>
                     <span class="text-neutral-400">&rarr;</span>
                 </button>
 
-                <p class="text-[11px] text-center text-[#5C6654] pt-1">
-                    No account required. You can browse and complete purchases freely as a guest.
+                <p class="text-[11px] text-center text-[#5C6654] pt-0.5">
+                    Browse freely as a Guest User and proceed to checkout whenever you're ready.
                 </p>
             </div>
 
@@ -125,7 +136,7 @@ class="relative z-50">
                 <form action="{{ route('customer.login.submit') }}" method="POST" class="space-y-4">
                     @csrf
                     <div>
-                        <label class="block text-xs font-semibold text-[#2B3326] uppercase tracking-wider mb-1.5">Email Address</label>
+                        <label class="block text-xs font-semibold text-[#2B3326] uppercase tracking-wider mb-1.5">Email Address / Username</label>
                         <input type="email" name="email" required placeholder="aditi@example.com"
                                class="w-full px-4 py-2.5 rounded-lg border border-neutral-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#74826B]/20 focus:border-[#74826B]">
                     </div>
@@ -143,7 +154,7 @@ class="relative z-50">
                         </label>
                     </div>
 
-                    <button type="submit" 
+                    <button type="submit"
                             class="w-full py-3 rounded-xl bg-[#384230] hover:bg-[#2C3424] text-white text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer">
                         Sign In
                     </button>
@@ -151,12 +162,53 @@ class="relative z-50">
 
                 <div class="pt-2 text-center text-xs space-y-2">
                     <p class="text-[#5C6654]">
-                        Don't have an account? 
-                        <a href="{{ route('customer.register') }}" class="text-[#74826B] font-bold hover:underline">Create one</a>
+                        Don't have an account?
+                        <button type="button" @click="authTab = 'register'" class="text-[#74826B] font-bold hover:underline cursor-pointer">Create Account</button>
                     </p>
                     <p>
-                        <button type="button" @click="authTab = 'options'" class="text-[#5C6654] hover:text-[#2B3326] underline font-medium">
-                            &larr; Back to sign in options
+                        <button type="button" @click="authTab = 'options'" class="text-[#5C6654] hover:text-[#2B3326] underline font-medium cursor-pointer">
+                            &larr; Back to options
+                        </button>
+                    </p>
+                </div>
+            </div>
+
+            <!-- Tab 3: Create Account (Email OTP Flow) -->
+            <div x-show="authTab === 'register'" class="p-6 sm:p-8 space-y-4">
+                <form action="{{ route('customer.register.submit') }}" method="POST" class="space-y-4">
+                    @csrf
+                    <div>
+                        <label class="block text-xs font-semibold text-[#2B3326] uppercase tracking-wider mb-1.5">Email Address</label>
+                        <input type="email" name="email" required placeholder="priya@example.com"
+                               class="w-full px-4 py-2.5 rounded-lg border border-neutral-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#74826B]/20 focus:border-[#74826B]">
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-[#2B3326] uppercase tracking-wider mb-1.5">Password (Min. 8 characters)</label>
+                        <input type="password" name="password" required minlength="8" placeholder="••••••••"
+                               class="w-full px-4 py-2.5 rounded-lg border border-neutral-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#74826B]/20 focus:border-[#74826B]">
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-[#2B3326] uppercase tracking-wider mb-1.5">Re-enter Password</label>
+                        <input type="password" name="password_confirmation" required minlength="8" placeholder="••••••••"
+                               class="w-full px-4 py-2.5 rounded-lg border border-neutral-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#74826B]/20 focus:border-[#74826B]">
+                    </div>
+
+                    <button type="submit"
+                            class="w-full py-3 rounded-xl bg-[#384230] hover:bg-[#2C3424] text-white text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer">
+                        Continue
+                    </button>
+                </form>
+
+                <div class="pt-2 text-center text-xs space-y-2">
+                    <p class="text-[#5C6654]">
+                        Already have an account?
+                        <button type="button" @click="authTab = 'login'" class="text-[#74826B] font-bold hover:underline cursor-pointer">Sign In</button>
+                    </p>
+                    <p>
+                        <button type="button" @click="authTab = 'options'" class="text-[#5C6654] hover:text-[#2B3326] underline font-medium cursor-pointer">
+                            &larr; Back to options
                         </button>
                     </p>
                 </div>

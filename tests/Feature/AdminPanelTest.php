@@ -3,10 +3,12 @@
 namespace Tests\Feature;
 
 use App\Enums\UserRole;
+use App\Mail\AdminLoginOtpMail;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 
 class AdminPanelTest extends TestCase
@@ -29,20 +31,47 @@ class AdminPanelTest extends TestCase
         $response->assertSee('Sign In to Dashboard');
     }
 
+    private function solveAdminCaptcha(): string
+    {
+        $svg = $this->get(route('admin.captcha'))->assertOk()->getContent();
+        preg_match('/(\d+)\s*([+-])\s*(\d+)\s*=\s*\?/', $svg, $m);
+
+        return $m[2] === '+'
+            ? (string) ((int) $m[1] + (int) $m[3])
+            : (string) ((int) $m[1] - (int) $m[3]);
+    }
+
     public function test_admin_can_authenticate_and_access_dashboard(): void
     {
+        Mail::fake();
+
         $admin = User::factory()->create([
             'email' => 'admin@test.com',
             'password' => bcrypt('password123'),
             'role' => UserRole::Admin,
         ]);
 
+        $captcha = $this->solveAdminCaptcha();
+
         $loginResponse = $this->post(route('admin.login.submit'), [
             'email' => 'admin@test.com',
             'password' => 'password123',
+            'captcha' => $captcha,
         ]);
 
-        $loginResponse->assertRedirect(route('admin.dashboard'));
+        $loginResponse->assertRedirect(route('admin.login.verify'));
+        $this->assertGuest('admin');
+
+        $otp = null;
+        Mail::assertSent(AdminLoginOtpMail::class, function ($mail) use (&$otp, $admin): bool {
+            $otp = $mail->otp;
+
+            return $mail->hasTo($admin->email);
+        });
+
+        $this->post(route('admin.login.verify.submit'), ['otp' => $otp])
+            ->assertRedirect(route('admin.dashboard'));
+
         $this->assertAuthenticatedAs($admin, 'admin');
         $this->assertGuest('web');
 
@@ -53,6 +82,8 @@ class AdminPanelTest extends TestCase
 
     public function test_admin_can_authenticate_with_username_admin_and_password_admin(): void
     {
+        Mail::fake();
+
         $admin = User::factory()->create([
             'email' => 'admin@menahem.com',
             'name' => 'admin',
@@ -60,12 +91,21 @@ class AdminPanelTest extends TestCase
             'role' => UserRole::Admin,
         ]);
 
+        $captcha = $this->solveAdminCaptcha();
+
         $loginResponse = $this->post(route('admin.login.submit'), [
             'email' => 'admin',
             'password' => 'admin',
+            'captcha' => $captcha,
         ]);
 
-        $loginResponse->assertRedirect(route('admin.dashboard'));
+        $loginResponse->assertRedirect(route('admin.login.verify'));
+        $this->assertGuest('admin');
+
+        $otp = Mail::sent(AdminLoginOtpMail::class)->last()->otp;
+        $this->post(route('admin.login.verify.submit'), ['otp' => $otp])
+            ->assertRedirect(route('admin.dashboard'));
+
         $this->assertAuthenticatedAs($admin, 'admin');
         $this->assertGuest('web');
     }

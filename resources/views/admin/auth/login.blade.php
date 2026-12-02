@@ -71,6 +71,29 @@
                     @enderror
                 </div>
 
+                <div>
+                    <label for="captcha" class="block text-[11px] font-bold uppercase tracking-wider text-neutral-700 mb-1">
+                        Security Verification (CAPTCHA)
+                    </label>
+                    <div class="flex items-center gap-2 mb-2">
+                        <img id="admin-captcha-img"
+                             src="{{ route('admin.captcha') }}"
+                             alt="Security CAPTCHA"
+                             class="h-11 border border-neutral-300 bg-neutral-100 shrink-0">
+                        <button type="button"
+                                onclick="document.getElementById('admin-captcha-img').src='{{ route('admin.captcha') }}?t=' + Date.now();"
+                                class="px-3 py-2.5 border border-neutral-300 bg-white hover:bg-neutral-100 text-[11px] font-bold uppercase tracking-wider text-neutral-700 cursor-pointer">
+                            Refresh
+                        </button>
+                    </div>
+                    <input type="text" id="captcha" name="captcha" required autocomplete="off"
+                           class="w-full px-3 py-2 bg-white border border-neutral-300 text-neutral-900 placeholder-neutral-400 text-xs focus:outline-none focus:border-neutral-900 focus:ring-1 focus:ring-neutral-900 transition-all"
+                           placeholder="Enter answer shown above">
+                    @error('captcha')
+                        <p class="mt-1 text-[11px] text-rose-600 font-semibold">{{ $message }}</p>
+                    @enderror
+                </div>
+
                 <div class="flex items-center justify-between text-xs pt-1">
                     <label class="flex items-center gap-2 cursor-pointer text-neutral-600 text-xs">
                         <input type="checkbox" name="remember" class="border-neutral-300 text-neutral-900 focus:ring-0">

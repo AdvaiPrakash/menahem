@@ -115,7 +115,11 @@ Route::middleware('auth')->group(function () {
 
 Route::prefix('admin')->name('admin.')->group(function () {
     Route::get('/login', [AdminAuthController::class, 'showLoginForm'])->name('login');
+    Route::get('/captcha', [AdminAuthController::class, 'captcha'])->name('captcha');
     Route::post('/login', [AdminAuthController::class, 'login'])->name('login.submit');
+    Route::get('/login/verify', [AdminAuthController::class, 'showOtpForm'])->name('login.verify');
+    Route::post('/login/verify', [AdminAuthController::class, 'verifyOtp'])->name('login.verify.submit');
+    Route::post('/login/resend-otp', [AdminAuthController::class, 'resendOtp'])->name('login.resend');
     Route::post('/logout', [AdminAuthController::class, 'logout'])->name('logout');
 });
 

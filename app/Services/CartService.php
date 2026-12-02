@@ -17,20 +17,69 @@ class CartService
     public const GUEST_COOKIE_NAME = 'menahem_guest_token';
 
     /**
-     * Resolve or issue a unique guest identifier token.
+     * Resolve or issue a unique session-scoped guest identifier token.
      */
     public function resolveGuestToken(Request $request): string
     {
-        $token = $request->cookie(self::GUEST_COOKIE_NAME)
-            ?: $request->header('X-Guest-Token')
-            ?: $request->input('guest_token');
-
-        if (! $token || strlen($token) < 16) {
-            $token = Str::random(32);
-            Cookie::queue(self::GUEST_COOKIE_NAME, $token, 60 * 24 * 60); // 60 days persistence
+        $headerToken = $request->header('X-Guest-Token') ?: $request->input('guest_token');
+        if (is_string($headerToken) && strlen($headerToken) >= 16) {
+            return $headerToken;
         }
 
+        $sessionToken = $request->hasSession() ? (string) $request->session()->get('guest_cart_token', '') : '';
+        $cookieToken = (string) $request->cookie(self::GUEST_COOKIE_NAME, '');
+
+        $token = strlen($sessionToken) >= 16 ? $sessionToken : (strlen($cookieToken) >= 16 ? $cookieToken : '');
+
+        if ($token === '') {
+            $token = Str::random(32);
+        }
+
+        if ($request->hasSession()) {
+            $request->session()->put('guest_cart_token', $token);
+        }
+
+        // Session-only cookie (expires when browser closes; HttpOnly + SameSite=Lax)
+        Cookie::queue(Cookie::make(
+            self::GUEST_COOKIE_NAME,
+            $token,
+            0,
+            '/',
+            null,
+            $request->isSecure(),
+            true,
+            false,
+            'lax'
+        ));
+
         return $token;
+    }
+
+    /**
+     * Rotate the guest cart token on logout or after merging into a user account
+     * so no subsequent guest or user on the same browser can access the previous cart.
+     */
+    public function rotateGuestToken(Request $request): string
+    {
+        $newToken = Str::random(32);
+
+        if ($request->hasSession()) {
+            $request->session()->put('guest_cart_token', $newToken);
+        }
+
+        Cookie::queue(Cookie::make(
+            self::GUEST_COOKIE_NAME,
+            $newToken,
+            0,
+            '/',
+            null,
+            $request->isSecure(),
+            true,
+            false,
+            'lax'
+        ));
+
+        return $newToken;
     }
 
     /**
@@ -177,7 +226,9 @@ class CartService
             return;
         }
 
-        $guestItems = CartItem::where('guest_token', $guestToken)->get();
+        $guestItems = CartItem::whereNull('user_id')
+            ->where('guest_token', $guestToken)
+            ->get();
 
         foreach ($guestItems as $gItem) {
             $userExisting = CartItem::where('user_id', $user->id)
@@ -197,8 +248,10 @@ class CartService
             }
         }
 
-        // Also merge guest wishlists
-        $guestWishlists = Wishlist::where('guest_token', $guestToken)->get();
+        // Also merge guest wishlists belonging solely to this guest session
+        $guestWishlists = Wishlist::whereNull('user_id')
+            ->where('guest_token', $guestToken)
+            ->get();
         foreach ($guestWishlists as $gw) {
             $userHas = Wishlist::where('user_id', $user->id)
                 ->where('product_id', $gw->product_id)

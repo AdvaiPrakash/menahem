@@ -41,38 +41,26 @@
         <form action="{{ route('customer.register.submit') }}" method="POST" class="space-y-4">
             @csrf
             <div>
-                <label class="block text-xs font-semibold text-[#2B3326] uppercase tracking-wider mb-1.5">Full Name</label>
-                <input type="text" name="name" value="{{ old('name') }}" required placeholder="Priya Sharma"
-                       class="w-full px-4 py-2.5 rounded-lg border border-neutral-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#74826B]/20 focus:border-[#74826B]">
-            </div>
-
-            <div>
                 <label class="block text-xs font-semibold text-[#2B3326] uppercase tracking-wider mb-1.5">Email Address</label>
                 <input type="email" name="email" value="{{ old('email') }}" required placeholder="priya@example.com"
                        class="w-full px-4 py-2.5 rounded-lg border border-neutral-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#74826B]/20 focus:border-[#74826B]">
             </div>
 
             <div>
-                <label class="block text-xs font-semibold text-[#2B3326] uppercase tracking-wider mb-1.5">Mobile Number</label>
-                <input type="tel" name="phone" value="{{ old('phone') }}" placeholder="+91 98201 23456"
-                       class="w-full px-4 py-2.5 rounded-lg border border-neutral-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#74826B]/20 focus:border-[#74826B]">
-            </div>
-
-            <div>
                 <label class="block text-xs font-semibold text-[#2B3326] uppercase tracking-wider mb-1.5">Password (Min. 8 characters)</label>
-                <input type="password" name="password" required placeholder="••••••••"
+                <input type="password" name="password" required minlength="8" placeholder="••••••••"
                        class="w-full px-4 py-2.5 rounded-lg border border-neutral-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#74826B]/20 focus:border-[#74826B]">
             </div>
 
             <div>
-                <label class="block text-xs font-semibold text-[#2B3326] uppercase tracking-wider mb-1.5">Confirm Password</label>
-                <input type="password" name="password_confirmation" required placeholder="••••••••"
+                <label class="block text-xs font-semibold text-[#2B3326] uppercase tracking-wider mb-1.5">Re-enter Password</label>
+                <input type="password" name="password_confirmation" required minlength="8" placeholder="••••••••"
                        class="w-full px-4 py-2.5 rounded-lg border border-neutral-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#74826B]/20 focus:border-[#74826B]">
             </div>
 
             <button type="submit" 
                     class="w-full py-3 rounded-xl bg-[#384230] hover:bg-[#2C3424] text-white text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer shadow-xs">
-                Create Account
+                Continue
             </button>
         </form>
 

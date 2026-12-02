@@ -87,9 +87,11 @@
                     return;
                 }
 
-                // Cart Checkout mode: Initialize cart items from localStorage
+                // Cart Checkout mode: Server-side user/guest cart is authoritative
+                const cartKey = @json(auth()->guard('web')->check() ? 'menahem_cart_user_' . auth()->guard('web')->id() : 'menahem_cart_guest');
                 try {
-                    const saved = localStorage.getItem('menahem_cart');
+                    localStorage.removeItem('menahem_cart');
+                    const saved = localStorage.getItem(cartKey);
                     if (saved) {
                         const parsed = JSON.parse(saved);
                         if (Array.isArray(parsed)) {
@@ -98,12 +100,12 @@
                     }
                 } catch(e) {}
 
-                // Check server-side persistent cart
                 fetch('{{ route('cart.index') }}', {
                     headers: { 'Accept': 'application/json' }
                 }).then(r => r.json()).then(data => {
-                    if (data && data.success && Array.isArray(data.items) && data.items.length > 0) {
+                    if (data && data.success && Array.isArray(data.items)) {
                         this.items = data.items;
+                        try { localStorage.setItem(cartKey, JSON.stringify(data.items)); } catch(e) {}
                         this.calculateBreakdown();
                     }
                 }).catch(() => {});
@@ -436,7 +438,13 @@
                                         try { sessionStorage.removeItem('menahem_buy_now'); } catch(e){}
                                         window.location.href = verifyRes.redirect_url;
                                     } else {
-                                        try { localStorage.removeItem('menahem_cart'); } catch(e){}
+                                        try {
+                                            localStorage.removeItem('menahem_cart');
+                                            localStorage.removeItem('menahem_cart_guest');
+                                            @if(auth()->guard('web')->check())
+                                                localStorage.removeItem('menahem_cart_user_{{ auth()->guard('web')->id() }}');
+                                            @endif
+                                        } catch(e){}
                                         fetch('{{ route('cart.clear') }}', {
                                             method: 'POST',
                                             headers: {

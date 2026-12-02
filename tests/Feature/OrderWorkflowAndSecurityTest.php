@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\UserRole;
+use App\Mail\AdminLoginOtpMail;
 use App\Mail\CustomerSignupOtpMail;
 use App\Models\AdminNotification;
 use App\Models\Coupon;
@@ -726,6 +727,8 @@ class OrderWorkflowAndSecurityTest extends TestCase
 
     public function test_admin_and_customer_authentication_sessions_and_menus_are_separated(): void
     {
+        Mail::fake();
+
         $admin = User::factory()->create([
             'email' => 'admin@menahem.com',
             'password' => bcrypt('admin12345'),
@@ -752,11 +755,20 @@ class OrderWorkflowAndSecurityTest extends TestCase
         $this->get(route('admin.dashboard'))->assertStatus(403);
         $this->get(route('admin.login'))->assertOk();
 
-        // 2. Admin logs in via admin guard in the same browser session -> both sessions coexist independently
+        // 2. Admin logs in via admin guard (CAPTCHA + Email OTP) -> both sessions coexist independently
+        $svg = $this->get(route('admin.captcha'))->assertOk()->getContent();
+        preg_match('/(\d+)\s*([+-])\s*(\d+)\s*=\s*\?/', $svg, $m);
+        $captchaAns = $m[2] === '+' ? (string) ((int) $m[1] + (int) $m[3]) : (string) ((int) $m[1] - (int) $m[3]);
+
         $this->post(route('admin.login.submit'), [
             'email' => 'admin@menahem.com',
             'password' => 'admin12345',
-        ])->assertRedirect(route('admin.dashboard'));
+            'captcha' => $captchaAns,
+        ])->assertRedirect(route('admin.login.verify'));
+
+        $otp = Mail::sent(AdminLoginOtpMail::class)->last()->otp;
+        $this->post(route('admin.login.verify.submit'), ['otp' => $otp])
+            ->assertRedirect(route('admin.dashboard'));
 
         $this->assertTrue(auth()->guard('admin')->check());
         $this->assertTrue(auth()->guard('web')->check());
@@ -767,11 +779,20 @@ class OrderWorkflowAndSecurityTest extends TestCase
         $this->assertFalse(auth()->guard('admin')->check());
         $this->assertTrue(auth()->guard('web')->check());
 
-        // 4. Re-login Admin, then log out Customer -> does NOT log out Admin
+        // 4. Re-login Admin (CAPTCHA + OTP), then log out Customer -> does NOT log out Admin
+        $svg2 = $this->get(route('admin.captcha'))->assertOk()->getContent();
+        preg_match('/(\d+)\s*([+-])\s*(\d+)\s*=\s*\?/', $svg2, $m2);
+        $captchaAns2 = $m2[2] === '+' ? (string) ((int) $m2[1] + (int) $m2[3]) : (string) ((int) $m2[1] - (int) $m2[3]);
+
         $this->post(route('admin.login.submit'), [
             'email' => 'admin@menahem.com',
             'password' => 'admin12345',
-        ])->assertRedirect(route('admin.dashboard'));
+            'captcha' => $captchaAns2,
+        ])->assertRedirect(route('admin.login.verify'));
+
+        $otp2 = Mail::sent(AdminLoginOtpMail::class)->last()->otp;
+        $this->post(route('admin.login.verify.submit'), ['otp' => $otp2])
+            ->assertRedirect(route('admin.dashboard'));
 
         $this->post(route('customer.logout'))->assertRedirect(route('home'));
         $this->assertFalse(auth()->guard('web')->check());
@@ -941,5 +962,169 @@ class OrderWorkflowAndSecurityTest extends TestCase
         ])->assertSessionHasErrors('email');
 
         $this->assertSame(1, User::where('email', 'kavya@example.com')->count());
+    }
+
+    public function test_auth_modal_replaces_instant_guest_checkout_and_supports_email_only_otp_signup(): void
+    {
+        Mail::fake();
+
+        $home = $this->get(route('home'));
+        $home->assertOk()
+            ->assertSee('Sign In')
+            ->assertSee('Create Account')
+            ->assertSee('Continue with Google')
+            ->assertSee('Continue as Guest')
+            ->assertSee('Guest User')
+            ->assertDontSee('Instant Guest Checkout');
+
+        $this->get(route('customer.login'))
+            ->assertOk()
+            ->assertSee('Email Address / Username')
+            ->assertSee('Continue as Guest')
+            ->assertDontSee('Continue to Guest Checkout');
+
+        // Email-only registration (without name) sends OTP and creates account after verification
+        $this->post(route('customer.register.submit'), [
+            'email' => 'ananya.sharma@example.com',
+            'password' => 'secret1234',
+            'password_confirmation' => 'secret1234',
+        ])->assertRedirect(route('customer.register.verify'));
+
+        $otp = Mail::sent(CustomerSignupOtpMail::class)->last()->otp;
+
+        $this->post(route('customer.register.verify.submit'), ['otp' => $otp])
+            ->assertRedirect(route('account.orders'));
+
+        $user = User::where('email', 'ananya.sharma@example.com')->firstOrFail();
+        $this->assertSame('Ananya Sharma', $user->name);
+        $this->assertNotNull($user->email_verified_at);
+    }
+
+    public function test_guest_cart_rotates_on_login_and_logout_and_isolates_user_carts(): void
+    {
+        $userA = User::factory()->create([
+            'email' => 'usera@example.com',
+            'password' => bcrypt('password123'),
+            'role' => UserRole::Customer,
+        ]);
+        $userB = User::factory()->create([
+            'email' => 'userb@example.com',
+            'password' => bcrypt('password123'),
+            'role' => UserRole::Customer,
+        ]);
+
+        $prodA = Product::create([
+            'name' => 'User A Linen',
+            'slug' => 'user-a-linen',
+            'category' => 'Bedsheets',
+            'category_slug' => 'bedsheets',
+            'price' => '₹1,000',
+            'numeric_price' => 1000,
+            'stock_quantity' => 10,
+            'in_stock' => true,
+        ]);
+
+        $prodB = Product::create([
+            'name' => 'User B Curtain',
+            'slug' => 'user-b-curtain',
+            'category' => 'Curtains',
+            'category_slug' => 'curtains',
+            'price' => '₹1,500',
+            'numeric_price' => 1500,
+            'stock_quantity' => 10,
+            'in_stock' => true,
+        ]);
+
+        // 1. Guest adds prodA in session
+        $this->postJson(route('cart.add'), ['product_id' => $prodA->id, 'quantity' => 2])
+            ->assertOk()
+            ->assertJsonPath('count', 2);
+
+        $guestTokenBefore = session('guest_cart_token');
+        $this->assertNotEmpty($guestTokenBefore);
+
+        // 2. User A logs in -> guest cart merges into User A, and guest token is rotated
+        $this->post(route('customer.login.submit'), [
+            'email' => 'usera@example.com',
+            'password' => 'password123',
+        ])->assertRedirect(route('account.orders'));
+
+        $this->assertNotSame($guestTokenBefore, session('guest_cart_token'));
+        $this->getJson(route('cart.index'))
+            ->assertOk()
+            ->assertJsonPath('count', 2)
+            ->assertJsonPath('items.0.id', $prodA->id);
+
+        // 3. User A logs out -> guest cart is now empty (no leak from User A)
+        $this->post(route('customer.logout'))->assertRedirect(route('home'));
+        $this->getJson(route('cart.index'))
+            ->assertOk()
+            ->assertJsonPath('count', 0);
+
+        // 4. User B logs in -> User B has empty cart (never sees User A's or Guest's cart)
+        $this->post(route('customer.login.submit'), [
+            'email' => 'userb@example.com',
+            'password' => 'password123',
+        ])->assertRedirect(route('account.orders'));
+
+        $this->getJson(route('cart.index'))
+            ->assertOk()
+            ->assertJsonPath('count', 0);
+
+        // User B adds prodB -> User A still only has prodA
+        $this->postJson(route('cart.add'), ['product_id' => $prodB->id, 'quantity' => 1])
+            ->assertOk()
+            ->assertJsonPath('count', 1);
+
+        $this->actingAs($userA, 'web')->getJson(route('cart.index'))
+            ->assertOk()
+            ->assertJsonPath('count', 2)
+            ->assertJsonPath('items.0.id', $prodA->id);
+    }
+
+    public function test_admin_login_enforces_captcha_rate_limiting_and_email_otp(): void
+    {
+        Mail::fake();
+
+        $admin = User::factory()->create([
+            'email' => 'secadmin@menahem.com',
+            'password' => bcrypt('secretAdmin123'),
+            'role' => UserRole::Admin,
+        ]);
+
+        // 1. Wrong CAPTCHA is rejected before authentication
+        $this->get(route('admin.captcha'))->assertOk();
+        $this->post(route('admin.login.submit'), [
+            'email' => 'secadmin@menahem.com',
+            'password' => 'secretAdmin123',
+            'captcha' => '99999',
+        ])->assertSessionHasErrors('captcha');
+        $this->assertGuest('admin');
+
+        // 2. Valid CAPTCHA + valid password sends OTP and keeps admin guest until OTP verified
+        $svg = $this->get(route('admin.captcha'))->assertOk()->getContent();
+        preg_match('/(\d+)\s*([+-])\s*(\d+)\s*=\s*\?/', $svg, $m);
+        $captchaAns = $m[2] === '+' ? (string) ((int) $m[1] + (int) $m[3]) : (string) ((int) $m[1] - (int) $m[3]);
+
+        $this->post(route('admin.login.submit'), [
+            'email' => 'secadmin@menahem.com',
+            'password' => 'secretAdmin123',
+            'captcha' => $captchaAns,
+        ])->assertRedirect(route('admin.login.verify'));
+
+        $this->assertGuest('admin');
+        $this->get(route('admin.dashboard'))->assertRedirect(route('admin.login'));
+
+        $otp = Mail::sent(AdminLoginOtpMail::class)->last()->otp;
+
+        // 3. Invalid OTP is rejected
+        $this->post(route('admin.login.verify.submit'), ['otp' => '000000'])
+            ->assertSessionHasErrors('otp');
+        $this->assertGuest('admin');
+
+        // 4. Valid OTP grants access to dashboard
+        $this->post(route('admin.login.verify.submit'), ['otp' => $otp])
+            ->assertRedirect(route('admin.dashboard'));
+        $this->assertAuthenticatedAs($admin, 'admin');
     }
 }

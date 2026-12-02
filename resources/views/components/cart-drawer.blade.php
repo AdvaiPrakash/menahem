@@ -20,9 +20,11 @@
     x-data="{
         open: false,
         items: [],
+        storageKey: @json(auth()->guard('web')->check() ? 'menahem_cart_user_' . auth()->guard('web')->id() : 'menahem_cart_guest'),
         init() {
             try {
-                const saved = localStorage.getItem('menahem_cart');
+                localStorage.removeItem('menahem_cart');
+                const saved = localStorage.getItem(this.storageKey);
                 if (saved) {
                     const parsed = JSON.parse(saved);
                     if (Array.isArray(parsed)) {
@@ -31,24 +33,13 @@
                 }
             } catch(e) {}
 
-            // Synchronize with server-side persistent guest/user cart
+            // Server-side session/user cart is always authoritative
             fetch('{{ route('cart.index') }}', {
                 headers: { 'Accept': 'application/json' }
             }).then(r => r.json()).then(data => {
                 if (data && data.success && Array.isArray(data.items)) {
-                    if (data.items.length > 0) {
-                        this.items = data.items;
-                        this.broadcastCart(false);
-                    } else if (this.items.length > 0) {
-                        fetch('{{ route('cart.sync') }}', {
-                            method: 'POST',
-                            headers: {
-                                'Content-Type': 'application/json',
-                                'X-CSRF-TOKEN': '{{ csrf_token() }}'
-                            },
-                            body: JSON.stringify({ items: this.items })
-                        });
-                    }
+                    this.items = data.items;
+                    this.broadcastCart(false);
                 }
             }).catch(() => {});
 
@@ -56,7 +47,7 @@
         },
         broadcastCart(syncWithServer = true) {
             try {
-                localStorage.setItem('menahem_cart', JSON.stringify(this.items));
+                localStorage.setItem(this.storageKey, JSON.stringify(this.items));
             } catch(e) {}
             window.dispatchEvent(new CustomEvent('cart-updated', { 
                 detail: { count: this.count, items: this.items } 

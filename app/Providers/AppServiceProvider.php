@@ -35,6 +35,11 @@ class AppServiceProvider extends ServiceProvider
 
         if ($this->app->environment('production') || request()->header('x-forwarded-proto') === 'https') {
             URL::forceScheme('https');
+            config([
+                'session.secure' => true,
+                'session.http_only' => true,
+                'session.same_site' => 'lax',
+            ]);
         }
 
         // Automatic SQLite-to-MySQL fallback:
