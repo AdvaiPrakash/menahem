@@ -28,7 +28,7 @@ CREATE TABLE `users` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Dumping data for table `users`
-INSERT INTO `users` (`id`, `name`, `email`, `password`, `role`, `created_at`, `updated_at`) VALUES (1, 'Menahem Administrator', 'admin@menahem.com', '$2y$12$TmKxXeoRccM00ywFueQ5ZezJPXOPhLwa7X8x8ONfImp4nDcIZ1xdG', 'admin', '2026-11-21 09:47:49', '2026-11-21 09:47:49');
+INSERT INTO `users` (`id`, `name`, `email`, `password`, `role`, `created_at`, `updated_at`) VALUES (1, 'Menahem Administrator', 'info@menahem.co.in', '$2y$12$TmKxXeoRccM00ywFueQ5ZezJPXOPhLwa7X8x8ONfImp4nDcIZ1xdG', 'admin', '2026-11-21 09:47:49', '2026-11-21 09:47:49');
 INSERT INTO `users` (`id`, `name`, `email`, `password`, `role`, `created_at`, `updated_at`) VALUES (2, 'Menahem Catalog Editor', 'editor@menahem.com', '$2y$12$qTWHrq.yI1ijELjRJkEnCOAhl9c6ggxk4G1BAjPQ2YOYAyWlnTbia', 'editor', '2026-11-21 09:47:50', '2026-11-21 09:47:50');
 
 -- ------------------------------------------------------------
