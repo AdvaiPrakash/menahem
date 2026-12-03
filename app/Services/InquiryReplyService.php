@@ -4,12 +4,15 @@ namespace App\Services;
 
 use App\Mail\InquiryReplyMail;
 use App\Mail\NewInquiryNotificationMail;
+use App\Models\EmailLog;
 use App\Models\Inquiry;
 use App\Models\InquiryReply;
 use App\Models\Setting;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\SentMessage;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Testing\Fakes\MailFake;
@@ -75,28 +78,47 @@ class InquiryReplyService
         $businessName = $this->resolveBusinessName();
 
         try {
-            $mailable = new NewInquiryNotificationMail(
-                inquiry: $inquiry,
-                businessName: $businessName,
-                fromAddress: $adminEmail,
-            );
+            $dispatchService = app(EmailDispatchService::class);
+            $idempotencyKey = "inquiry_new_admin:{$inquiry->id}";
 
-            $messageId = $this->dispatchMailable($adminEmail, $businessName, $mailable);
+            $existing = EmailLog::where('idempotency_key', $idempotencyKey)->first();
+            if ($existing && $existing->isFailed()) {
+                $retryResult = $dispatchService->retryEmailLog($existing);
+
+                return [
+                    'success' => $retryResult['success'],
+                    'error' => $retryResult['success'] ? null : $retryResult['message'],
+                    'message_id' => null,
+                ];
+            }
 
             $inquiry->update([
-                'notification_status' => 'accepted',
+                'notification_status' => 'pending',
                 'notification_error' => null,
-                'notified_at' => now(),
             ]);
 
+            $emailLog = $dispatchService->enqueue([
+                'idempotency_key' => $idempotencyKey,
+                'email_type' => 'inquiry_new_admin',
+                'emailable' => $inquiry,
+                'mailable_class' => NewInquiryNotificationMail::class,
+                'payload' => ['inquiry_id' => $inquiry->id],
+                'recipient_email' => $adminEmail,
+                'recipient_name' => $businessName,
+                'subject' => "New Customer Enquiry – Menahem: {$inquiry->resolvedSubject()}",
+            ]);
+
+            $freshLog = $emailLog->fresh();
+
             return [
-                'success' => true,
-                'message_id' => $messageId,
+                'success' => ! $freshLog->isFailed(),
+                'error' => $freshLog->error_message,
+                'message_id' => $freshLog->smtp_message_id,
             ];
         } catch (\Throwable $e) {
             $safeError = $this->sanitizeErrorMessage($e->getMessage());
 
-            Log::warning('New enquiry admin email notification failed', [
+            Log::warning('New enquiry admin email notification failed to queue', [
                 'inquiry_id' => $inquiry->id,
                 'error' => $safeError,
             ]);
@@ -221,6 +243,33 @@ class InquiryReplyService
             ];
         }
 
+        $existingLog = EmailLog::where('idempotency_key', "inquiry_reply:{$reply->id}")->first();
+        if ($existingLog) {
+            if ($existingLog->isAccepted()) {
+                return [
+                    'success' => true,
+                    'duplicate' => true,
+                    'reply' => $reply,
+                ];
+            }
+
+            if ($existingLog->isSending()) {
+                return [
+                    'success' => false,
+                    'error' => 'This reply is currently being transmitted. Please wait a moment.',
+                    'reply' => $reply,
+                ];
+            }
+
+            if ($existingLog->isUncertain()) {
+                return [
+                    'success' => false,
+                    'error' => 'Previous SMTP attempt had an uncertain outcome. Please check your Sent folder and confirm resend from the Email Delivery Dashboard.',
+                    'reply' => $reply,
+                ];
+            }
+        }
+
         $recipientEmail = trim((string) $inquiry->email);
         if ($recipientEmail === '' || ! filter_var($recipientEmail, FILTER_VALIDATE_EMAIL)) {
             return [
@@ -231,11 +280,20 @@ class InquiryReplyService
         }
 
         // Sync recipient to original enquiry email (never allow recipient tampering)
-        $reply->update([
-            'recipient_email' => $recipientEmail,
-            'status' => 'pending',
-            'error_message' => null,
-        ]);
+        DB::transaction(function () use ($reply, $recipientEmail, $existingLog): void {
+            $reply->update([
+                'recipient_email' => $recipientEmail,
+                'status' => 'pending',
+                'error_message' => null,
+            ]);
+
+            if ($existingLog && $existingLog->isFailed()) {
+                $existingLog->update([
+                    'status' => EmailLog::STATUS_PENDING,
+                    'error_message' => null,
+                ]);
+            }
+        });
 
         $businessName = $this->resolveBusinessName();
 
@@ -278,6 +336,97 @@ class InquiryReplyService
      */
     protected function attemptReplyDelivery(Inquiry $inquiry, InquiryReply $reply, string $businessName): array
     {
+        $emailLog = EmailLog::firstOrCreate(
+            ['idempotency_key' => "inquiry_reply:{$reply->id}"],
+            [
+                'email_type' => 'inquiry_reply',
+                'emailable_type' => InquiryReply::class,
+                'emailable_id' => $reply->id,
+                'mailable_class' => InquiryReplyMail::class,
+                'payload' => [
+                    'inquiry_id' => $inquiry->id,
+                    'inquiry_reply_id' => $reply->id,
+                ],
+                'recipient_email' => strtolower(trim($reply->recipient_email)),
+                'recipient_name' => $inquiry->name,
+                'subject' => mb_substr($reply->subject, 0, 255),
+                'status' => EmailLog::STATUS_PENDING,
+            ]
+        );
+
+        if ($emailLog->isAccepted()) {
+            return [
+                'success' => true,
+                'duplicate' => true,
+                'reply' => $reply->fresh(),
+            ];
+        }
+
+        if ($emailLog->isUncertain()) {
+            return [
+                'success' => false,
+                'error' => 'Previous SMTP attempt had an uncertain outcome. Please check your Sent folder and confirm resend from the Email Delivery Dashboard.',
+                'reply' => $reply->fresh(),
+            ];
+        }
+
+        $isTestMode = Mail::getFacadeRoot() instanceof MailFake
+            || (app()->runningUnitTests() && config('mail.default') === 'array');
+
+        if (! $isTestMode) {
+            $health = $this->getSmtpHealth();
+            if (! $health['ready']) {
+                $safeError = $this->sanitizeErrorMessage(implode(' ', $health['issues']));
+                $emailLog->update([
+                    'status' => EmailLog::STATUS_FAILED,
+                    'error_message' => $safeError,
+                ]);
+                $reply->update([
+                    'status' => 'failed',
+                    'error_message' => $safeError,
+                    'sent_at' => null,
+                ]);
+                $inquiry->update(['status' => 'failed']);
+
+                return [
+                    'success' => false,
+                    'error' => $safeError,
+                    'reply' => $reply->fresh(),
+                ];
+            }
+
+            $reservation = app(EmailQuotaService::class)->reserveSlot($emailLog, isOtp: false);
+            if (! $reservation['reserved']) {
+                $safeError = $reservation['reason'] === 'external_cooldown'
+                    ? 'Hostinger SMTP daily limit cooldown is active. Please retry later.'
+                    : 'Transactional email quota (75/24h) reached. Please retry later.';
+
+                $emailLog->update([
+                    'status' => EmailLog::STATUS_FAILED,
+                    'error_message' => $safeError,
+                ]);
+                $reply->update([
+                    'status' => 'failed',
+                    'error_message' => $safeError,
+                    'sent_at' => null,
+                ]);
+                $inquiry->update(['status' => 'failed']);
+
+                return [
+                    'success' => false,
+                    'error' => $safeError,
+                    'reply' => $reply->fresh(),
+                ];
+            }
+
+            $emailLog->refresh();
+        } else {
+            $emailLog->update([
+                'attempts' => $emailLog->attempts + 1,
+                'last_attempted_at' => Carbon::now(),
+            ]);
+        }
+
         try {
             $mailable = new InquiryReplyMail(
                 inquiry: $inquiry,
@@ -288,12 +437,20 @@ class InquiryReplyService
             );
 
             $messageId = $this->dispatchMailable($reply->recipient_email, $inquiry->name, $mailable);
+            $now = Carbon::now();
+
+            $emailLog->update([
+                'status' => EmailLog::STATUS_ACCEPTED,
+                'smtp_message_id' => $messageId,
+                'sent_at' => $now,
+                'error_message' => null,
+            ]);
 
             $reply->update([
                 'status' => 'accepted',
                 'error_message' => null,
                 'smtp_message_id' => $messageId,
-                'sent_at' => now(),
+                'sent_at' => $now,
             ]);
 
             $inquiry->update(['status' => 'replied']);
@@ -304,12 +461,28 @@ class InquiryReplyService
                 'reply' => $reply->fresh(),
             ];
         } catch (\Throwable $e) {
-            $safeError = $this->sanitizeErrorMessage($e->getMessage());
+            $sanitizer = app(EmailErrorSanitizer::class);
+            $category = $sanitizer->classifyException($e);
+            $safeError = $sanitizer->sanitize($e->getMessage());
+
+            if ($category === EmailErrorSanitizer::CATEGORY_QUOTA) {
+                app(EmailQuotaService::class)->markExternalQuotaExhausted();
+            }
+
+            $logStatus = $category === EmailErrorSanitizer::CATEGORY_UNCERTAIN
+                ? EmailLog::STATUS_UNCERTAIN
+                : EmailLog::STATUS_FAILED;
+
+            $emailLog->update([
+                'status' => $logStatus,
+                'error_message' => $safeError,
+            ]);
 
             Log::error('Enquiry reply email sending failed', [
                 'inquiry_id' => $inquiry->id,
                 'reply_id' => $reply->id,
                 'recipient_email' => $reply->recipient_email,
+                'category' => $category,
                 'error' => $safeError,
             ]);
 
@@ -392,17 +565,6 @@ class InquiryReplyService
      */
     protected function sanitizeErrorMessage(string $rawMessage): string
     {
-        $sanitized = trim($rawMessage);
-
-        $password = (string) config('mail.mailers.smtp.password', '');
-        if ($password !== '') {
-            $sanitized = str_replace($password, '[REDACTED]', $sanitized);
-        }
-
-        if ($sanitized === '') {
-            return 'Unable to connect to the Hostinger SMTP server. Please verify SMTP credentials and try again.';
-        }
-
-        return mb_substr($sanitized, 0, 500);
+        return app(EmailErrorSanitizer::class)->sanitize($rawMessage);
     }
 }

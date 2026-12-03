@@ -6,28 +6,21 @@ use App\Mail\NewOrderNotificationMail;
 use App\Mail\OrderStatusUpdatedMail;
 use App\Models\Order;
 use App\Models\Setting;
-use Illuminate\Mail\Mailable;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Testing\Fakes\MailFake;
 
 class OrderEmailService
 {
-    public function __construct(protected InquiryReplyService $inquiryReplyService) {}
+    public function __construct(
+        protected InquiryReplyService $inquiryReplyService,
+        protected EmailDispatchService $dispatchService,
+        protected EmailErrorSanitizer $sanitizer,
+    ) {}
 
     /**
-     * Send a single New Order Placed email to configured admin recipients (default: info@menahem.co.in) when a website order is created.
+     * Queue a single New Order Placed email to configured admin recipients (default: info@menahem.co.in).
      */
     public function sendNewOrderAdminNotification(Order $order): void
     {
-        $cacheKey = "order_new_email_sent:{$order->id}";
-
-        // Idempotency guard: prevent duplicate New Order emails for the same order
-        if (! Cache::add($cacheKey, true, now()->addHours(12))) {
-            return;
-        }
-
         $order->loadMissing('items');
         $defaultRecipient = (string) config('mail.enquiry_from.address', 'info@menahem.co.in');
         $rawRecipients = (string) (Setting::get('order_notification_emails') ?: $defaultRecipient);
@@ -41,37 +34,33 @@ class OrderEmailService
             $recipients = collect([$defaultRecipient]);
         }
 
-        $fromAddress = (string) config('mail.enquiry_from.address', 'info@menahem.co.in');
         $businessName = (string) (Setting::get('seller_name') ?: 'MENAHEM');
-        $sentCount = 0;
 
         foreach ($recipients as $recipient) {
             try {
-                $mailable = new NewOrderNotificationMail(
-                    order: $order,
-                    businessName: $businessName,
-                    fromAddress: $fromAddress,
-                );
-
-                $this->dispatchMailable($recipient, $businessName, $mailable);
-                $sentCount++;
+                $this->dispatchService->enqueue([
+                    'idempotency_key' => "order_new_admin:{$order->id}:{$recipient}",
+                    'email_type' => 'order_new_admin',
+                    'emailable' => $order,
+                    'mailable_class' => NewOrderNotificationMail::class,
+                    'payload' => ['order_id' => $order->id],
+                    'recipient_email' => $recipient,
+                    'recipient_name' => $businessName,
+                    'subject' => "New Order Placed – #{$order->order_number}",
+                ]);
             } catch (\Throwable $e) {
-                Log::warning('New order admin email notification failed', [
+                Log::warning('New order admin email notification failed to queue', [
                     'order_id' => $order->id,
                     'order_number' => $order->order_number,
                     'recipient' => $recipient,
-                    'error' => $e->getMessage(),
+                    'error' => $this->sanitizer->sanitize($e->getMessage()),
                 ]);
             }
-        }
-
-        if ($sentCount === 0) {
-            Cache::forget($cacheKey);
         }
     }
 
     /**
-     * Send an Order Fulfillment Status update email to the customer.
+     * Queue an Order Fulfillment Status update email to the customer.
      */
     public function sendOrderStatusUpdate(Order $order, string $previousStatus = ''): void
     {
@@ -81,50 +70,29 @@ class OrderEmailService
         }
 
         $order->loadMissing('items');
-        $fromAddress = (string) config('mail.enquiry_from.address', 'info@menahem.co.in');
-        $businessName = (string) (Setting::get('seller_name') ?: 'MENAHEM');
+        $statusLabel = ucfirst((string) $order->order_status);
 
         try {
-            $mailable = new OrderStatusUpdatedMail(
-                order: $order,
-                previousStatus: $previousStatus,
-                businessName: $businessName,
-                fromAddress: $fromAddress,
-            );
-
-            $this->dispatchMailable($customerEmail, $order->customer_name, $mailable);
+            $this->dispatchService->enqueue([
+                'idempotency_key' => "order_status:{$order->id}:{$order->order_status}",
+                'email_type' => 'order_status',
+                'emailable' => $order,
+                'mailable_class' => OrderStatusUpdatedMail::class,
+                'payload' => [
+                    'order_id' => $order->id,
+                    'previous_status' => $previousStatus,
+                ],
+                'recipient_email' => $customerEmail,
+                'recipient_name' => $order->customer_name,
+                'subject' => "Order #{$order->order_number} Status: {$statusLabel} – MENAHEM",
+            ]);
         } catch (\Throwable $e) {
-            Log::warning('Order status update email failed', [
+            Log::warning('Order status update email failed to queue', [
                 'order_id' => $order->id,
                 'order_number' => $order->order_number,
                 'status' => $order->order_status,
-                'error' => $e->getMessage(),
+                'error' => $this->sanitizer->sanitize($e->getMessage()),
             ]);
         }
-    }
-
-    /**
-     * Dispatch a mailable using the same SMTP pattern as customer enquiry emails.
-     */
-    protected function dispatchMailable(string $toAddress, ?string $toName, Mailable $mailable): void
-    {
-        if (Mail::getFacadeRoot() instanceof MailFake) {
-            Mail::to($toAddress, $toName)->send($mailable);
-
-            return;
-        }
-
-        if (app()->runningUnitTests() && config('mail.default') === 'array') {
-            Mail::to($toAddress, $toName)->send($mailable);
-
-            return;
-        }
-
-        $health = $this->inquiryReplyService->getSmtpHealth();
-        if (! $health['ready']) {
-            throw new \RuntimeException(implode(' ', $health['issues']));
-        }
-
-        Mail::mailer('smtp')->to($toAddress, $toName)->send($mailable);
     }
 }

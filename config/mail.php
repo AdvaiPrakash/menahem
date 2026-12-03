@@ -120,4 +120,23 @@ return [
         'name' => env('MAIL_ENQUIRY_FROM_NAME', env('MAIL_FROM_NAME', 'Menahem')),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Outgoing Quota & Concurrency Protection
+    |--------------------------------------------------------------------------
+    |
+    | Hostinger Starter Business Email allows 100 outgoing messages per 24h.
+    | We reserve a Webmail buffer (manual sends) and an OTP reserve (login /
+    | signup codes) so transactional emails never starve critical OTPs.
+    |
+    */
+
+    'quota' => [
+        'daily_limit' => (int) env('MAIL_DAILY_QUOTA', 100),
+        'webmail_buffer' => (int) env('MAIL_WEBMAIL_BUFFER', 10),
+        'otp_reserve' => (int) env('MAIL_OTP_RESERVE', 15),
+        'stale_sending_minutes' => (int) env('MAIL_STALE_SENDING_MINUTES', 5),
+        'exhausted_cooldown_minutes' => (int) env('MAIL_QUOTA_COOLDOWN_MINUTES', 30),
+    ],
+
 ];

@@ -191,6 +191,18 @@
                     <span id="admin-sidebar-inquiries-badge" class="px-1.5 py-0.2 text-[10px] font-bold bg-amber-500 text-neutral-900 {{ $newCount > 0 ? '' : 'hidden' }}">{{ $newCount }}</span>
                 </a>
 
+                <a href="{{ route('admin.email-logs.index') }}"
+                   class="flex items-center justify-between px-3 py-2 text-xs transition-colors border-l-2 {{ request()->routeIs('admin.email-logs.*') ? 'bg-neutral-100 text-neutral-900 font-bold border-neutral-900' : 'text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900 border-transparent font-medium' }}">
+                    <div class="flex items-center gap-3">
+                        <svg class="w-4 h-4 opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
+                        <span>Email Delivery</span>
+                    </div>
+                    @php $emailAlertCount = \App\Models\EmailLog::whereIn('status', ['failed', 'uncertain'])->count(); @endphp
+                    @if($emailAlertCount > 0)
+                        <span class="px-1.5 py-0.2 text-[10px] font-bold bg-red-600 text-white">{{ $emailAlertCount }}</span>
+                    @endif
+                </a>
+
                 @if(auth()->user()->isAdmin())
                 <div class="pt-3 mt-3 border-t border-neutral-200">
                     <p class="px-3 text-[10px] font-bold tracking-wider text-neutral-400 uppercase mb-1">Configuration</p>

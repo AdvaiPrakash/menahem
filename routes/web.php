@@ -9,6 +9,7 @@ use App\Http\Controllers\Admin\CouponController as AdminCouponController;
 use App\Http\Controllers\Admin\CustomerLeadController as AdminCustomerLeadController;
 use App\Http\Controllers\Admin\CustomerUserController as AdminCustomerUserController;
 use App\Http\Controllers\Admin\DashboardController as AdminDashboardController;
+use App\Http\Controllers\Admin\EmailLogController as AdminEmailLogController;
 use App\Http\Controllers\Admin\InquiryController as AdminInquiryController;
 use App\Http\Controllers\Admin\ManualBillingController as AdminManualBillingController;
 use App\Http\Controllers\Admin\NotificationController as AdminNotificationController;
@@ -196,6 +197,10 @@ Route::prefix('admin')->name('admin.')->middleware(['web', 'admin'])->group(func
     Route::post('/inquiries/{inquiry}/resend-notification', [AdminInquiryController::class, 'resendNotification'])->name('inquiries.resend-notification');
     Route::patch('/inquiries/{inquiry}/status', [AdminInquiryController::class, 'updateStatus'])->name('inquiries.status');
     Route::delete('/inquiries/{inquiry}', [AdminInquiryController::class, 'destroy'])->name('inquiries.destroy');
+
+    // Email Delivery & Hostinger Quota Dashboard
+    Route::get('/email-logs', [AdminEmailLogController::class, 'index'])->name('email-logs.index');
+    Route::post('/email-logs/{emailLog}/retry', [AdminEmailLogController::class, 'retry'])->name('email-logs.retry');
 
     // User & Team Management & Shipping Settings (Restricted to Administrator role only)
     Route::middleware('admin:admin')->group(function () {

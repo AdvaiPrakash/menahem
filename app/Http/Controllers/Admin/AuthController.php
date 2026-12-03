@@ -8,6 +8,8 @@ use App\Mail\AdminLoginOtpMail;
 use App\Models\Setting;
 use App\Models\User;
 use App\Services\AdminCaptchaService;
+use App\Services\EmailDispatchService;
+use App\Services\EmailErrorSanitizer;
 use App\Services\InquiryReplyService;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
@@ -17,10 +19,8 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
-use Illuminate\Support\Testing\Fakes\MailFake;
 use Illuminate\View\View;
 
 class AuthController extends Controller
@@ -146,11 +146,16 @@ class AuthController extends Controller
         } catch (\Throwable $e) {
             Log::error('Admin login OTP email failed', [
                 'user_id' => $user->id,
-                'error' => $e->getMessage(),
+                'error' => app(EmailErrorSanitizer::class)->sanitize($e->getMessage()),
             ]);
 
+            $isQuota = str_contains(strtolower($e->getMessage()), 'limit')
+                || str_contains(strtolower($e->getMessage()), 'quota');
+
             return back()->withErrors([
-                'email' => 'Unable to send verification OTP to the administrator email. Please check mail settings.',
+                'email' => $isQuota
+                    ? 'Verification emails are temporarily unavailable because the daily email sending limit has been reached. Please try again later.'
+                    : 'Unable to send verification OTP to the administrator email. Please check mail settings.',
             ])->onlyInput('email');
         }
 
@@ -309,10 +314,17 @@ class AuthController extends Controller
         } catch (\Throwable $e) {
             Log::error('Admin login OTP resend failed', [
                 'user_id' => $user->id,
-                'error' => $e->getMessage(),
+                'error' => app(EmailErrorSanitizer::class)->sanitize($e->getMessage()),
             ]);
 
-            return back()->withErrors(['otp' => 'Unable to resend OTP right now. Please try again.']);
+            $isQuota = str_contains(strtolower($e->getMessage()), 'limit')
+                || str_contains(strtolower($e->getMessage()), 'quota');
+
+            return back()->withErrors([
+                'otp' => $isQuota
+                    ? 'Verification emails are temporarily unavailable because the daily email sending limit has been reached. Please try again later.'
+                    : 'Unable to resend OTP right now. Please try again.',
+            ]);
         }
 
         $pending['otp_hash'] = Hash::make($otp);
@@ -376,17 +388,17 @@ class AuthController extends Controller
             fromAddress: $fromAddress,
         );
 
-        if (Mail::getFacadeRoot() instanceof MailFake || (app()->runningUnitTests() && config('mail.default') === 'array')) {
-            Mail::to($user->email, $user->name)->send($mailable);
+        $result = app(EmailDispatchService::class)->sendOtpSynchronously(
+            emailType: 'admin_otp',
+            toAddress: (string) $user->email,
+            toName: $user->name,
+            subject: "{$otp} is your {$businessName} Admin Login OTP",
+            mailable: $mailable,
+            emailable: $user,
+        );
 
-            return;
+        if (! $result['success']) {
+            throw new \RuntimeException((string) ($result['error'] ?? 'Failed to send admin OTP email.'));
         }
-
-        $health = $this->inquiryReplyService->getSmtpHealth();
-        if (! $health['ready']) {
-            throw new \RuntimeException(implode(' ', $health['issues']));
-        }
-
-        Mail::mailer('smtp')->to($user->email, $user->name)->send($mailable);
     }
 }

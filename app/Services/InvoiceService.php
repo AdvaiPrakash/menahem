@@ -9,9 +9,7 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
-use Illuminate\Support\Testing\Fakes\MailFake;
 
 class InvoiceService
 {
@@ -106,17 +104,9 @@ class InvoiceService
             return $invoice;
         }
 
-        // Render PDF in memory for email attachment (browser downloads stream directly to the user's device)
-        $pdfOutput = null;
-        try {
-            $pdfOutput = $this->renderPdf($invoice)->output();
-        } catch (\Throwable $e) {
-            Log::error('Invoice PDF generation failed: '.$e->getMessage());
-        }
-
-        // Email invoice to customer
+        // Render PDF in memory for validation only if needed; queued worker renders fresh PDF on delivery
         $order->setRelation('invoice', $invoice);
-        $this->emailInvoice($invoice, $pdfOutput);
+        $this->emailInvoice($invoice);
 
         return $invoice;
     }
@@ -135,7 +125,7 @@ class InvoiceService
     }
 
     /**
-     * Send email notification with invoice details and PDF attachment to customer.
+     * Queue email notification with invoice details and PDF attachment to customer.
      */
     protected function emailInvoice(Invoice $invoice, ?string $pdfBytes = null): void
     {
@@ -152,51 +142,24 @@ class InvoiceService
                 return;
             }
 
-            $fromAddress = (string) config('mail.enquiry_from.address', 'info@menahem.co.in');
-            $businessName = (string) (Setting::get('seller_name') ?: 'MENAHEM');
-
-            $downloadUrl = route('invoices.download.token', ['token' => $invoice->pdf_token]);
-            $pdfData = $pdfBytes ?? $this->renderPdf($invoice)->output();
-
-            $sendCallback = function ($message) use ($invoice, $customerEmail, $fromAddress, $businessName, $pdfData): void {
-                $message->from($fromAddress, $businessName)
-                    ->to($customerEmail, $invoice->customer_name)
-                    ->subject("Order Confirmed & Tax Invoice #{$invoice->invoice_number} for Order #{$invoice->order->order_number} - MENAHEM");
-
-                if (is_string($pdfData) && $pdfData !== '') {
-                    $message->attachData($pdfData, "{$invoice->invoice_number}.pdf", [
-                        'mime' => 'application/pdf',
-                    ]);
-                }
-            };
-
-            $billingMode = (string) ($invoice->shipping_address['billing_mode'] ?? '');
-            $isManualOrder = $billingMode === 'manual_order';
-            $isWalkIn = $billingMode === 'walk_in';
-
-            $viewData = [
-                'invoice' => $invoice,
-                'downloadUrl' => $downloadUrl,
-                'isManualOrder' => $isManualOrder,
-                'isWalkIn' => $isWalkIn,
-            ];
-
-            if (Mail::getFacadeRoot() instanceof MailFake || (app()->runningUnitTests() && config('mail.default') === 'array')) {
-                Mail::send('emails.invoice', $viewData, $sendCallback);
-            } else {
-                $health = app(InquiryReplyService::class)->getSmtpHealth();
-                if (! $health['ready']) {
-                    throw new \RuntimeException(implode(' ', $health['issues']));
-                }
-
-                Mail::mailer('smtp')->send('emails.invoice', $viewData, $sendCallback);
-            }
+            app(EmailDispatchService::class)->enqueue([
+                'idempotency_key' => "invoice_order:{$invoice->order_id}",
+                'email_type' => 'invoice',
+                'emailable' => $invoice,
+                'payload' => [
+                    'invoice_id' => $invoice->id,
+                    'order_id' => $invoice->order_id,
+                ],
+                'recipient_email' => $customerEmail,
+                'recipient_name' => $invoice->customer_name,
+                'subject' => "Order Confirmed & Tax Invoice #{$invoice->invoice_number} for Order #{$invoice->order->order_number} - MENAHEM",
+            ]);
         } catch (\Throwable $e) {
-            Log::warning('Invoice email sending failed', [
+            Log::warning('Invoice email failed to queue', [
                 'invoice_id' => $invoice->id,
                 'order_id' => $invoice->order_id,
                 'customer_email' => $invoice->customer_email,
-                'error' => $e->getMessage(),
+                'error' => app(EmailErrorSanitizer::class)->sanitize($e->getMessage()),
             ]);
         }
     }

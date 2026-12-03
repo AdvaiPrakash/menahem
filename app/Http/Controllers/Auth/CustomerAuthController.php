@@ -10,6 +10,8 @@ use App\Models\Setting;
 use App\Models\User;
 use App\Services\CartService;
 use App\Services\CustomerLeadService;
+use App\Services\EmailDispatchService;
+use App\Services\EmailErrorSanitizer;
 use App\Services\InquiryReplyService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -21,9 +23,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
-use Illuminate\Support\Testing\Fakes\MailFake;
 use Illuminate\View\View;
 
 class CustomerAuthController extends Controller
@@ -161,11 +161,18 @@ class CustomerAuthController extends Controller
         } catch (\Throwable $e) {
             Log::error('Customer signup OTP email failed', [
                 'email' => $email,
-                'error' => $e->getMessage(),
+                'error' => app(EmailErrorSanitizer::class)->sanitize($e->getMessage()),
             ]);
 
+            $isQuota = str_contains(strtolower($e->getMessage()), 'limit')
+                || str_contains(strtolower($e->getMessage()), 'quota');
+
             return back()->withInput($request->except('password', 'password_confirmation'))
-                ->withErrors(['email' => 'Unable to send verification OTP right now. Please try again in a moment.']);
+                ->withErrors([
+                    'email' => $isQuota
+                        ? 'Verification emails are temporarily unavailable because the daily sending limit has been reached. Please try again later or sign in with Google.'
+                        : 'Unable to send verification OTP right now. Please try again in a moment.',
+                ]);
         }
 
         Cache::put($this->pendingRegistrationCacheKey($token), $pendingData, now()->addMinutes(30));
@@ -351,10 +358,17 @@ class CustomerAuthController extends Controller
         } catch (\Throwable $e) {
             Log::error('Customer signup OTP resend failed', [
                 'email' => $pending['email'],
-                'error' => $e->getMessage(),
+                'error' => app(EmailErrorSanitizer::class)->sanitize($e->getMessage()),
             ]);
 
-            return back()->withErrors(['otp' => 'Unable to resend verification OTP right now. Please try again.']);
+            $isQuota = str_contains(strtolower($e->getMessage()), 'limit')
+                || str_contains(strtolower($e->getMessage()), 'quota');
+
+            return back()->withErrors([
+                'otp' => $isQuota
+                    ? 'Verification emails are temporarily unavailable because the daily sending limit has been reached. Please try again later or sign in with Google.'
+                    : 'Unable to resend verification OTP right now. Please try again.',
+            ]);
         }
 
         $pending['otp_hash'] = Hash::make($otp);
@@ -386,24 +400,17 @@ class CustomerAuthController extends Controller
             fromAddress: $fromAddress,
         );
 
-        if (Mail::getFacadeRoot() instanceof MailFake || (app()->runningUnitTests() && config('mail.default') === 'array')) {
-            Mail::to($toAddress, $customerName)->send($mailable);
+        $result = app(EmailDispatchService::class)->sendOtpSynchronously(
+            emailType: 'customer_otp',
+            toAddress: $toAddress,
+            toName: $customerName,
+            subject: "{$otp} is your {$businessName} verification code",
+            mailable: $mailable,
+        );
 
-            return;
+        if (! $result['success']) {
+            throw new \RuntimeException((string) ($result['error'] ?? 'Failed to send customer OTP email.'));
         }
-
-        if (config('mail.default') !== 'smtp') {
-            Mail::to($toAddress, $customerName)->send($mailable);
-
-            return;
-        }
-
-        $health = $this->inquiryReplyService->getSmtpHealth();
-        if (! $health['ready']) {
-            throw new \RuntimeException(implode(' ', $health['issues']));
-        }
-
-        Mail::mailer('smtp')->to($toAddress, $customerName)->send($mailable);
     }
 
     /**

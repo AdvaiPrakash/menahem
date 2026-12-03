@@ -437,5 +437,67 @@
             </div>
         </div>
     </div>
+
+    <!-- Email Delivery History for this Order & Invoice -->
+    @if(isset($emailLogs) && $emailLogs->isNotEmpty())
+    <div class="bg-white border border-neutral-200 p-6">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-neutral-200">
+            <div>
+                <h2 class="text-sm font-bold uppercase tracking-wider text-neutral-900">Email Delivery History</h2>
+                <p class="text-xs text-neutral-500 mt-0.5">SMTP acceptance status for order alerts, tax invoice, and status notifications.</p>
+            </div>
+            <a href="{{ route('admin.email-logs.index') }}" class="text-xs font-bold uppercase tracking-wider text-neutral-900 underline">
+                Open Email Delivery Dashboard &rarr;
+            </a>
+        </div>
+
+        <div class="divide-y divide-neutral-200 mt-2">
+            @foreach($emailLogs as $log)
+                <div class="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs">
+                    <div class="space-y-1">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="font-semibold text-neutral-900">{{ $log->subject }}</span>
+                            @if($log->isAccepted())
+                                <span class="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-200">SMTP Accepted</span>
+                            @elseif($log->isPending() || $log->isSending())
+                                <span class="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-amber-50 text-amber-800 border border-amber-200">{{ $log->statusLabel() }}</span>
+                            @elseif($log->isUncertain())
+                                <span class="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-orange-50 text-orange-800 border border-orange-300">Uncertain</span>
+                            @else
+                                <span class="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-red-50 text-red-800 border border-red-200">Failed</span>
+                            @endif
+                        </div>
+                        <p class="text-[11px] text-neutral-500">
+                            To: <span class="font-mono">{{ $log->recipient_email }}</span>
+                            @if($log->sent_at)
+                                &middot; Accepted: {{ $log->sent_at->format('d M Y, h:i A') }}
+                            @elseif($log->scheduled_for)
+                                &middot; Scheduled: {{ $log->scheduled_for->format('d M Y, h:i A') }}
+                            @endif
+                        </p>
+                        @if($log->error_message)
+                            <p class="text-[11px] text-red-700">{{ $log->error_message }}</p>
+                        @endif
+                    </div>
+
+                    <div class="shrink-0">
+                        @if($log->isFailed())
+                            <form method="POST" action="{{ route('admin.email-logs.retry', $log) }}">
+                                @csrf
+                                <button type="submit" class="px-3 py-1.5 bg-neutral-900 hover:bg-black text-white text-[11px] font-bold uppercase tracking-wider cursor-pointer">
+                                    Retry Email
+                                </button>
+                            </form>
+                        @elseif($log->isUncertain())
+                            <a href="{{ route('admin.email-logs.index', ['status' => 'uncertain']) }}" class="inline-block px-3 py-1.5 bg-orange-600 text-white text-[11px] font-bold uppercase tracking-wider">
+                                Review & Resend
+                            </a>
+                        @endif
+                    </div>
+                </div>
+            @endforeach
+        </div>
+    </div>
+    @endif
 </div>
 @endsection

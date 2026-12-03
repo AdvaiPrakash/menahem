@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\EmailLog;
+use App\Models\Invoice;
 use App\Models\Order;
 use App\Models\StockMovement;
 use App\Services\AdminLiveDataService;
@@ -40,9 +42,24 @@ class OrderController extends Controller
     {
         $order->load(['items.product', 'invoice', 'coupon', 'user']);
 
+        $emailLogs = EmailLog::where(function ($query) use ($order): void {
+            $query->where(function ($q) use ($order): void {
+                $q->where('emailable_type', Order::class)
+                    ->where('emailable_id', $order->id);
+            });
+
+            if ($order->invoice) {
+                $query->orWhere(function ($q) use ($order): void {
+                    $q->where('emailable_type', Invoice::class)
+                        ->where('emailable_id', $order->invoice->id);
+                });
+            }
+        })->latest('id')->get();
+
         return view('admin.orders.show', [
             'order' => $order,
             'invoice' => $order->invoice,
+            'emailLogs' => $emailLogs,
         ]);
     }
 
