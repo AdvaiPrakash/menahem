@@ -20,7 +20,7 @@ class DatabaseSeeder extends Seeder
     public function run(): void
     {
         // 1. Seed or update Default Administrator
-        $adminEmail = env('DEFAULT_ADMIN_EMAIL', 'info@menahem.co.in');
+        $adminEmail = env('DEFAULT_ADMIN_EMAIL', 'menahem2026@gmail.com');
         $adminPassword = env('DEFAULT_ADMIN_PASSWORD', 'admin12345');
 
         User::updateOrCreate(

@@ -53,7 +53,7 @@
                     </label>
                     <input type="text" id="email" name="email" value="{{ old('email') }}" required autofocus
                            class="w-full px-3 py-2 bg-white border border-neutral-300 text-neutral-900 placeholder-neutral-400 text-xs focus:outline-none focus:border-neutral-900 focus:ring-1 focus:ring-neutral-900 transition-all"
-                           placeholder="admin or info@menahem.co.in">
+                           placeholder="admin or menahem2026@gmail.com">
                     @error('email')
                         <p class="mt-1 text-[11px] text-rose-600 font-semibold">{{ $message }}</p>
                     @enderror
