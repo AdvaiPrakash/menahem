@@ -51,32 +51,74 @@
                         </button>
                     </div>
 
-                    <!-- Barcode Scan Input + Camera Button -->
-                    <div class="flex items-stretch gap-2">
-                        <input type="text"
-                               x-model="barcodeInput"
-                               @keydown.enter.prevent="resolveBillingBarcode(barcodeInput)"
-                               placeholder="Scan or enter product barcode (e.g. MNH-000001)..."
-                               class="flex-1 px-3 py-1.5 text-xs border border-neutral-300 bg-white focus:outline-none focus:border-neutral-900">
-                        <button type="button"
-                                @click="resolveBillingBarcode(barcodeInput)"
-                                class="px-3 py-1.5 border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-800 text-[11px] font-bold uppercase tracking-wider cursor-pointer">
-                            Add
-                        </button>
-                        <button type="button"
-                                @click="openBillingScanner()"
-                                class="inline-flex items-center gap-1 px-3 py-1.5 bg-neutral-900 hover:bg-black text-white text-[11px] font-bold uppercase tracking-wider cursor-pointer">
-                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"/>
-                            </svg>
-                            <span>Scan</span>
-                        </button>
+                    <!-- Unified Product Search (Name, SKU, ID, Barcode) + Scan Button (matching Purchase Entry) -->
+                    <div class="relative" @click.outside="topSearchOpen = false">
+                        <div class="flex items-stretch gap-2">
+                            <div class="relative flex-1">
+                                <input type="text"
+                                       x-model="topSearchQuery"
+                                       @focus="topSearchOpen = true"
+                                       @input="topSearchOpen = true; barcodeNotFound = ''"
+                                       @keydown.enter.prevent="handleTopSearchEnter()"
+                                       @keydown.escape.stop="topSearchOpen = false"
+                                       placeholder="Type product name, ID, SKU, or scan barcode (e.g. MNH-000001)..."
+                                       class="w-full pl-3 pr-8 py-2 text-xs border border-neutral-300 bg-white focus:outline-none focus:border-neutral-900">
+                                <button type="button"
+                                        x-show="topSearchQuery"
+                                        @click="topSearchQuery = ''; topSearchOpen = false"
+                                        class="absolute right-2 top-2 text-neutral-400 hover:text-neutral-700 text-xs font-bold cursor-pointer">
+                                    &times;
+                                </button>
+                            </div>
+                            <button type="button"
+                                    @click="openBillingScanner()"
+                                    class="inline-flex items-center gap-1.5 px-3 py-2 bg-neutral-900 hover:bg-black text-white text-xs font-bold uppercase tracking-wider shrink-0 cursor-pointer">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"/>
+                                </svg>
+                                <span>Scan</span>
+                            </button>
+                        </div>
+
+                        <!-- Live Search Results Dropdown -->
+                        <div x-show="topSearchOpen && topSearchQuery.trim().length > 0"
+                             x-cloak
+                             class="absolute left-0 right-0 mt-1 bg-white border border-neutral-300 shadow-lg z-40 max-h-72 overflow-y-auto divide-y divide-neutral-100">
+                            <template x-for="prod in filteredTopSearchProducts" :key="prod.id">
+                                <button type="button"
+                                        @click="addProductFromTopSearch(prod)"
+                                        class="w-full px-3 py-2.5 text-left hover:bg-neutral-100 transition-colors flex items-center justify-between gap-3 cursor-pointer">
+                                    <div class="min-w-0">
+                                        <p class="text-xs font-semibold text-neutral-900 truncate" x-text="prod.name"></p>
+                                        <p class="text-[10px] text-neutral-500 truncate">
+                                            <span x-text="'ID #' + prod.id + (prod.barcode ? ' • ' + prod.barcode : '')"></span>
+                                            <span x-show="prod.sku" x-text="' • SKU: ' + prod.sku"></span>
+                                            <span x-text="' • Stock: ' + prod.stock_quantity"></span>
+                                        </p>
+                                    </div>
+                                    <span class="text-xs font-bold text-neutral-900 shrink-0" x-text="'₹' + Number(prod.price).toFixed(2)"></span>
+                                </button>
+                            </template>
+
+                            <!-- Product Not Found -> Quick Create Prompt -->
+                            <div x-show="filteredTopSearchProducts.length === 0" class="p-3.5 bg-amber-50/70 flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <p class="text-xs font-bold text-neutral-900">Product Not Found – Create New Product?</p>
+                                    <p class="text-[11px] text-neutral-600">No existing product matches "<span class="font-semibold" x-text="topSearchQuery.trim()"></span>".</p>
+                                </div>
+                                <button type="button"
+                                        @click="openQuickCreateModal(topSearchQuery.trim())"
+                                        class="px-3 py-1.5 bg-neutral-900 hover:bg-black text-white text-[11px] font-bold uppercase tracking-wider cursor-pointer">
+                                    Yes, Create Product
+                                </button>
+                            </div>
+                        </div>
                     </div>
 
                     <div x-show="barcodeNotFound" x-cloak class="p-2 bg-amber-50 border border-amber-300 text-amber-900 text-[11px] flex items-center justify-between gap-2">
-                        <span><strong>Product Not Found</strong> for barcode "<span class="font-mono" x-text="barcodeNotFound"></span>".</span>
+                        <span><strong>Product Not Found</strong> for "<span class="font-mono" x-text="barcodeNotFound"></span>".</span>
                         <div class="flex items-center gap-2 shrink-0">
-                            <a href="{{ route('admin.products.create') }}" target="_blank" class="underline font-bold">Create Product</a>
+                            <button type="button" @click="openQuickCreateModal('', barcodeNotFound)" class="underline font-bold cursor-pointer">Create New Product</button>
                             <button type="button" @click="barcodeNotFound = ''" class="font-bold cursor-pointer">&times;</button>
                         </div>
                     </div>
@@ -493,6 +535,77 @@
         </div>
     </form>
 
+    <!-- Manual Billing Quick Product Creation Modal -->
+    <div x-show="quickModalOpen" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+        <div class="bg-white border border-neutral-300 w-full max-w-md p-5 space-y-4">
+            <div class="flex items-center justify-between border-b border-neutral-200 pb-2.5">
+                <div>
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-neutral-900">Quick Product Creation</h3>
+                    <p class="text-[11px] text-neutral-500 mt-0.5">Creates product as Inactive with 0 stock.</p>
+                </div>
+                <button type="button" @click="quickModalOpen = false" class="text-neutral-500 hover:text-neutral-900 text-lg leading-none cursor-pointer">&times;</button>
+            </div>
+
+            <div x-show="quickError" class="p-2.5 bg-rose-50 border border-rose-300 text-rose-800 text-xs font-semibold" x-text="quickError"></div>
+
+            <div class="space-y-3">
+                <div>
+                    <label class="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">Product Name *</label>
+                    <input type="text" x-model="quickForm.name" required
+                           placeholder="e.g. Kanchipuram Silk Saree"
+                           class="w-full px-3 py-2 text-xs border border-neutral-300 focus:outline-none focus:border-neutral-900">
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">Category</label>
+                        <select x-model="quickForm.category_id"
+                                class="w-full px-3 py-2 text-xs border border-neutral-300 bg-white focus:outline-none focus:border-neutral-900">
+                            <option value="">Uncategorized</option>
+                            @foreach($categories as $category)
+                                <option value="{{ $category->id }}">{{ $category->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">Barcode (Optional)</label>
+                        <input type="text" x-model="quickForm.barcode"
+                               placeholder="Auto from Product ID"
+                               class="w-full px-3 py-2 text-xs border border-neutral-300 focus:outline-none focus:border-neutral-900">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2.5">
+                    <div>
+                        <label class="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">Cost / Original Price (₹)</label>
+                        <input type="number" step="0.01" min="0" x-model="quickForm.cost_price"
+                               placeholder="Optional"
+                               class="w-full px-3 py-2 text-xs border border-neutral-300 focus:outline-none focus:border-neutral-900">
+                    </div>
+                    <div>
+                        <label class="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">Selling Price (₹)</label>
+                        <input type="number" step="1" min="0" x-model="quickForm.numeric_price"
+                               placeholder="Optional"
+                               class="w-full px-3 py-2 text-xs border border-neutral-300 focus:outline-none focus:border-neutral-900">
+                    </div>
+                </div>
+
+                <div class="flex justify-end gap-2 pt-2 border-t border-neutral-200">
+                    <button type="button" @click="quickModalOpen = false"
+                            class="px-4 py-2 border border-neutral-300 text-xs font-semibold text-neutral-700 hover:bg-neutral-100 cursor-pointer">
+                        Cancel
+                    </button>
+                    <button type="button"
+                            @click="submitQuickProduct()"
+                            :disabled="quickSaving"
+                            class="px-4 py-2 bg-neutral-900 hover:bg-black disabled:opacity-50 text-white text-xs font-bold uppercase tracking-wider cursor-pointer">
+                        <span x-text="quickSaving ? 'Creating...' : 'Save & Add to Bill'"></span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Manual Billing Barcode / QR Scanner Modal -->
     <div x-show="scannerModalOpen" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
         <div class="bg-white border border-neutral-300 w-full max-w-md p-5 space-y-4">
@@ -539,13 +652,24 @@
             pinValid: false,
             pinStatusMsg: '',
             pinDebounce: null,
-            barcodeInput: '',
+            topSearchQuery: '',
+            topSearchOpen: false,
             barcodeNotFound: '',
             scannerModalOpen: false,
             scannerStatus: '',
             manualScanCode: '',
             mediaStream: null,
             scanRafId: null,
+            quickModalOpen: false,
+            quickSaving: false,
+            quickError: '',
+            quickForm: {
+                name: '',
+                category_id: '',
+                cost_price: '',
+                numeric_price: '',
+                barcode: '',
+            },
             uidCounter: 1,
             splitUidCounter: 2,
             formError: '',
@@ -689,9 +813,52 @@
                 }
             },
 
-            resolveBillingBarcode(rawCode) {
+            get filteredTopSearchProducts() {
+                const q = String(this.topSearchQuery || '').trim().toLowerCase();
+                if (!q) return [];
+                return this.products.filter((p) =>
+                    String(p.name || '').toLowerCase().includes(q) ||
+                    String(p.sku || '').toLowerCase().includes(q) ||
+                    String(p.barcode || '').toLowerCase().includes(q) ||
+                    String(p.id) === q
+                ).slice(0, 20);
+            },
+
+            handleTopSearchEnter() {
+                const q = String(this.topSearchQuery || '').trim();
+                if (!q) return;
+                if (this.resolveBillingBarcode(q, false)) {
+                    return;
+                }
+                const matches = this.filteredTopSearchProducts;
+                if (matches.length === 1) {
+                    this.addProductFromTopSearch(matches[0]);
+                }
+            },
+
+            addProductFromTopSearch(prod) {
+                const existingRow = this.rows.find((r) => String(r.product_id) === String(prod.id));
+                if (existingRow) {
+                    existingRow.quantity = Number(existingRow.quantity || 0) + 1;
+                    this.onTotalsInput();
+                } else {
+                    const emptyRow = this.rows.find((r) => !r.product_id);
+                    if (emptyRow) {
+                        this.selectProduct(emptyRow, prod);
+                    } else {
+                        this.addRow();
+                        const newRow = this.rows[this.rows.length - 1];
+                        this.selectProduct(newRow, prod);
+                    }
+                }
+                this.topSearchQuery = '';
+                this.topSearchOpen = false;
+                this.barcodeNotFound = '';
+            },
+
+            resolveBillingBarcode(rawCode, showNotFoundOnMiss = true) {
                 const code = String(rawCode || '').trim();
-                if (!code) return;
+                if (!code) return false;
                 this.barcodeNotFound = '';
                 const normalized = code.toLowerCase();
                 const match = this.products.find((p) =>
@@ -701,28 +868,83 @@
                 );
 
                 if (!match) {
-                    this.barcodeNotFound = code;
-                    this.closeBillingScanner();
+                    if (showNotFoundOnMiss) {
+                        this.barcodeNotFound = code;
+                        this.closeBillingScanner();
+                    }
+                    return false;
+                }
+
+                this.addProductFromTopSearch(match);
+                this.closeBillingScanner();
+                return true;
+            },
+
+            openQuickCreateModal(prefillName = '', prefillBarcode = '') {
+                this.topSearchOpen = false;
+                this.barcodeNotFound = '';
+                this.quickError = '';
+                this.quickForm = {
+                    name: prefillName,
+                    category_id: '',
+                    cost_price: '',
+                    numeric_price: '',
+                    barcode: prefillBarcode,
+                };
+                this.quickModalOpen = true;
+            },
+
+            async submitQuickProduct() {
+                this.quickError = '';
+                if (!this.quickForm.name.trim()) {
+                    this.quickError = 'Product Name is required.';
                     return;
                 }
 
-                const existingRow = this.rows.find((r) => String(r.product_id) === String(match.id));
-                if (existingRow) {
-                    existingRow.quantity = Number(existingRow.quantity || 0) + 1;
-                    this.onTotalsInput();
-                } else {
-                    const emptyRow = this.rows.find((r) => !r.product_id);
-                    if (emptyRow) {
-                        this.selectProduct(emptyRow, match);
-                    } else {
-                        this.addRow();
-                        const newRow = this.rows[this.rows.length - 1];
-                        this.selectProduct(newRow, match);
-                    }
-                }
+                const payload = {
+                    name: this.quickForm.name.trim(),
+                    category_id: this.quickForm.category_id || null,
+                    cost_price: this.quickForm.cost_price !== '' ? this.quickForm.cost_price : null,
+                    numeric_price: this.quickForm.numeric_price !== '' ? this.quickForm.numeric_price : null,
+                    barcode: this.quickForm.barcode.trim() || null,
+                };
 
-                this.barcodeInput = '';
-                this.closeBillingScanner();
+                this.quickSaving = true;
+                try {
+                    const res = await fetch(@json(route('admin.purchases.quick-product')), {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json',
+                            'X-CSRF-TOKEN': @json(csrf_token()),
+                        },
+                        body: JSON.stringify(payload),
+                    });
+
+                    const data = await res.json();
+                    if (!res.ok) {
+                        const firstErr = data.errors ? Object.values(data.errors)[0][0] : (data.message || 'Failed to create product.');
+                        this.quickError = firstErr;
+                        return;
+                    }
+
+                    const created = {
+                        id: data.product.id,
+                        name: data.product.name,
+                        sku: data.product.sku || '',
+                        barcode: data.product.barcode || '',
+                        price: Number(data.product.selling_price || 0),
+                        gst_rate: 5,
+                        stock_quantity: Number(data.product.stock_quantity || 0),
+                    };
+                    this.products.unshift(created);
+                    this.addProductFromTopSearch(created);
+                    this.quickModalOpen = false;
+                } catch (e) {
+                    this.quickError = 'Network error while creating product.';
+                } finally {
+                    this.quickSaving = false;
+                }
             },
 
             async openBillingScanner() {

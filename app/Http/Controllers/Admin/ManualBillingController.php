@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Category;
 use App\Models\ClearanceItem;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -64,10 +65,12 @@ class ManualBillingController extends Controller
             ->values();
 
         $sellerState = (string) Setting::get('seller_state', 'Maharashtra');
+        $categories = Category::query()->orderBy('name')->get(['id', 'name', 'slug']);
 
         return view('admin.billing.create', [
             'products' => $products,
             'sellerState' => $sellerState,
+            'categories' => $categories,
         ]);
     }
 
