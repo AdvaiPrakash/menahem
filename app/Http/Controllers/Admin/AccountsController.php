@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Order;
+use App\Models\Purchase;
 use App\Services\OrderEmailService;
 use App\Services\StockService;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -335,6 +336,242 @@ class AccountsController extends Controller
             'upi_total' => round($upiTotal, 2),
             'card_total' => round($cardTotal, 2),
             'online_total' => round($onlineTotal, 2),
+        ];
+    }
+
+    /**
+     * Display the Accounts Purchase Ledger reading directly from Purchase Management records.
+     */
+    public function purchases(Request $request): View
+    {
+        $query = $this->buildPurchaseFilteredQuery($request);
+
+        $purchases = (clone $query)
+            ->with(['vendor', 'payments', 'items'])
+            ->orderByDesc('purchase_date')
+            ->orderByDesc('id')
+            ->paginate(20)
+            ->withQueryString();
+
+        $summary = $this->computePurchaseSummary(clone $query);
+
+        return view('admin.accounts.purchases', [
+            'purchases' => $purchases,
+            'summary' => $summary,
+            'filters' => [
+                'date_from' => (string) $request->input('date_from', ''),
+                'date_to' => (string) $request->input('date_to', ''),
+                'payment_method' => (string) $request->input('payment_method', ''),
+                'payment_status' => (string) $request->input('payment_status', ''),
+                'search' => (string) $request->input('search', ''),
+            ],
+        ]);
+    }
+
+    /**
+     * Export filtered Purchase Ledger as an Excel-compatible CSV file.
+     */
+    public function exportPurchasesExcel(Request $request): StreamedResponse
+    {
+        $purchases = $this->buildPurchaseFilteredQuery($request)
+            ->with('payments')
+            ->orderByDesc('purchase_date')
+            ->orderByDesc('id')
+            ->get();
+
+        $filename = 'menahem-purchase-ledger-'.Carbon::now()->format('Ymd-His').'.csv';
+
+        return response()->streamDownload(function () use ($purchases): void {
+            $handle = fopen('php://output', 'w');
+            if ($handle === false) {
+                return;
+            }
+
+            fwrite($handle, "\xEF\xBB\xBF");
+
+            fputcsv($handle, [
+                'Purchase Date',
+                'Purchase #',
+                'Supplier Invoice #',
+                'Vendor Name',
+                'Phone',
+                'Payment Method',
+                'Payment Breakdown',
+                'Subtotal',
+                'Discount',
+                'Taxable Amount',
+                'Tax / GST',
+                'Total Amount',
+                'Total Paid',
+                'Balance Due',
+                'Payment Status',
+            ]);
+
+            foreach ($purchases as $purchase) {
+                $breakdown = $purchase->payments->count() > 0
+                    ? $purchase->payments->map(fn ($p): string => $p->payment_method.': ₹'.number_format((float) $p->amount, 2))->implode(' + ')
+                    : $purchase->payment_method;
+
+                fputcsv($handle, [
+                    $purchase->purchase_date?->format('Y-m-d') ?? '',
+                    $purchase->purchase_number,
+                    $purchase->invoice_number ?? '',
+                    $purchase->supplier_name,
+                    $purchase->supplier_phone ?? '',
+                    $purchase->is_split_payment ? 'Split' : $purchase->payment_method,
+                    $breakdown,
+                    number_format((float) $purchase->subtotal, 2, '.', ''),
+                    number_format((float) $purchase->discount_amount, 2, '.', ''),
+                    number_format((float) $purchase->taxable_amount, 2, '.', ''),
+                    number_format((float) $purchase->tax_amount, 2, '.', ''),
+                    number_format((float) $purchase->total_amount, 2, '.', ''),
+                    number_format((float) $purchase->total_paid, 2, '.', ''),
+                    number_format((float) $purchase->balance_due, 2, '.', ''),
+                    ucfirst($purchase->payment_status),
+                ]);
+            }
+
+            fclose($handle);
+        }, $filename, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
+    }
+
+    /**
+     * Export filtered Purchase Ledger as PDF.
+     */
+    public function exportPurchasesPdf(Request $request): Response
+    {
+        $query = $this->buildPurchaseFilteredQuery($request);
+
+        $purchases = (clone $query)
+            ->with('payments')
+            ->orderByDesc('purchase_date')
+            ->orderByDesc('id')
+            ->get();
+
+        $summary = $this->computePurchaseSummary(clone $query);
+
+        $pdf = Pdf::loadView('admin.accounts.purchases-pdf', [
+            'purchases' => $purchases,
+            'summary' => $summary,
+            'filters' => [
+                'date_from' => (string) $request->input('date_from', ''),
+                'date_to' => (string) $request->input('date_to', ''),
+                'payment_method' => (string) $request->input('payment_method', ''),
+                'payment_status' => (string) $request->input('payment_status', ''),
+                'search' => (string) $request->input('search', ''),
+            ],
+            'generatedAt' => Carbon::now(),
+        ])->setPaper('a4', 'landscape');
+
+        return $pdf->download('menahem-purchase-ledger-'.Carbon::now()->format('Ymd-His').'.pdf');
+    }
+
+    /**
+     * Build filtered Purchase query for Purchase Ledger.
+     */
+    protected function buildPurchaseFilteredQuery(Request $request): Builder
+    {
+        $query = Purchase::query();
+
+        if ($from = trim((string) $request->input('date_from', ''))) {
+            $query->whereDate('purchase_date', '>=', $from);
+        }
+
+        if ($to = trim((string) $request->input('date_to', ''))) {
+            $query->whereDate('purchase_date', '<=', $to);
+        }
+
+        if ($method = trim((string) $request->input('payment_method', ''))) {
+            if ($method === 'Split') {
+                $query->where('is_split_payment', true);
+            } else {
+                $query->where(function (Builder $q) use ($method): void {
+                    $q->where('payment_method', $method)
+                        ->orWhereHas('payments', fn (Builder $pq) => $pq->where('payment_method', $method));
+                });
+            }
+        }
+
+        if ($status = trim((string) $request->input('payment_status', ''))) {
+            $query->where('payment_status', $status);
+        }
+
+        if ($search = trim((string) $request->input('search', ''))) {
+            $query->where(function (Builder $q) use ($search): void {
+                $q->where('purchase_number', 'like', "%{$search}%")
+                    ->orWhere('supplier_name', 'like', "%{$search}%")
+                    ->orWhere('supplier_phone', 'like', "%{$search}%")
+                    ->orWhere('invoice_number', 'like', "%{$search}%")
+                    ->orWhere('payment_reference', 'like', "%{$search}%");
+            });
+        }
+
+        return $query;
+    }
+
+    /**
+     * Compute KPI totals for Purchase Ledger.
+     *
+     * @return array<string, float|int>
+     */
+    protected function computePurchaseSummary(Builder $query): array
+    {
+        $all = $query->with('payments')->get([
+            'id',
+            'total_amount',
+            'total_paid',
+            'balance_due',
+            'discount_amount',
+            'taxable_amount',
+            'tax_amount',
+            'payment_method',
+            'payment_status',
+            'is_split_payment',
+        ]);
+
+        $cashTotal = 0.0;
+        $upiTotal = 0.0;
+        $otherTotal = 0.0;
+
+        foreach ($all as $purchase) {
+            if ($purchase->payments->count() > 0) {
+                foreach ($purchase->payments as $payment) {
+                    $m = strtolower((string) $payment->payment_method);
+                    $amt = (float) $payment->amount;
+                    if ($m === 'cash') {
+                        $cashTotal += $amt;
+                    } elseif ($m === 'upi') {
+                        $upiTotal += $amt;
+                    } else {
+                        $otherTotal += $amt;
+                    }
+                }
+            } else {
+                $m = strtolower((string) $purchase->payment_method);
+                $amt = (float) $purchase->total_paid;
+                if ($m === 'cash') {
+                    $cashTotal += $amt;
+                } elseif ($m === 'upi') {
+                    $upiTotal += $amt;
+                } else {
+                    $otherTotal += $amt;
+                }
+            }
+        }
+
+        return [
+            'total_count' => $all->count(),
+            'total_amount' => round((float) $all->sum('total_amount'), 2),
+            'total_paid' => round((float) $all->sum('total_paid'), 2),
+            'balance_due' => round((float) $all->sum('balance_due'), 2),
+            'total_discount' => round((float) $all->sum('discount_amount'), 2),
+            'total_tax' => round((float) $all->sum('tax_amount'), 2),
+            'pending_count' => $all->whereIn('payment_status', ['pending', 'partial'])->count(),
+            'cash_total' => round($cashTotal, 2),
+            'upi_total' => round($upiTotal, 2),
+            'other_total' => round($otherTotal, 2),
         ];
     }
 }

@@ -16,6 +16,7 @@ use App\Http\Controllers\Admin\NotificationController as AdminNotificationContro
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\PaymentSettingController as AdminPaymentSettingController;
 use App\Http\Controllers\Admin\ProductController as AdminProductController;
+use App\Http\Controllers\Admin\PurchaseRecordController as AdminPurchaseRecordController;
 use App\Http\Controllers\Admin\ShippingSettingController as AdminShippingSettingController;
 use App\Http\Controllers\Admin\StockController as AdminStockController;
 use App\Http\Controllers\Admin\UserController as AdminUserController;
@@ -159,11 +160,23 @@ Route::prefix('admin')->name('admin.')->middleware(['web', 'admin'])->group(func
     Route::get('/billing/create', [AdminManualBillingController::class, 'create'])->name('billing.create');
     Route::post('/billing', [AdminManualBillingController::class, 'store'])->name('billing.store');
 
+    // Purchase Records
+    Route::get('/purchases', [AdminPurchaseRecordController::class, 'index'])->name('purchases.index');
+    Route::get('/purchases/create', [AdminPurchaseRecordController::class, 'create'])->name('purchases.create');
+    Route::post('/purchases', [AdminPurchaseRecordController::class, 'store'])->name('purchases.store');
+    Route::post('/purchases/quick-product', [AdminPurchaseRecordController::class, 'quickStoreProduct'])->name('purchases.quick-product');
+    Route::get('/purchases/{purchase}', [AdminPurchaseRecordController::class, 'show'])->name('purchases.show');
+    Route::post('/purchases/{purchase}/payments', [AdminPurchaseRecordController::class, 'storePayment'])->name('purchases.payments.store');
+    Route::delete('/purchases/{purchase}', [AdminPurchaseRecordController::class, 'destroy'])->name('purchases.destroy');
+
     // Accounts & Ledger Management
     Route::get('/accounts', [AdminAccountsController::class, 'index'])->name('accounts.index');
     Route::get('/accounts/export-excel', [AdminAccountsController::class, 'exportExcel'])->name('accounts.export-excel');
     Route::get('/accounts/export-pdf', [AdminAccountsController::class, 'exportPdf'])->name('accounts.export-pdf');
     Route::post('/accounts/{order}/cancel', [AdminAccountsController::class, 'cancel'])->name('accounts.cancel');
+    Route::get('/accounts/purchases', [AdminAccountsController::class, 'purchases'])->name('accounts.purchases');
+    Route::get('/accounts/purchases/export-excel', [AdminAccountsController::class, 'exportPurchasesExcel'])->name('accounts.purchases.export-excel');
+    Route::get('/accounts/purchases/export-pdf', [AdminAccountsController::class, 'exportPurchasesPdf'])->name('accounts.purchases.export-pdf');
 
     // Module 1: Offer, Coupon & Clearance Sale Management
     Route::resource('coupons', AdminCouponController::class)->except(['show']);

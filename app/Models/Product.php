@@ -17,6 +17,7 @@ class Product extends Model
         'name',
         'slug',
         'sku',
+        'barcode',
         'category',
         'category_slug',
         'category_slugs',
@@ -25,6 +26,7 @@ class Product extends Model
         'gst_rate',
         'price',
         'numeric_price',
+        'cost_price',
         'original_price',
         'rating',
         'reviews',
@@ -63,6 +65,7 @@ class Product extends Model
             'is_featured' => 'boolean',
             'is_bestseller' => 'boolean',
             'numeric_price' => 'integer',
+            'cost_price' => 'float',
             'stock_quantity' => 'integer',
             'opening_stock' => 'integer',
             'reserved_stock' => 'integer',
@@ -213,5 +216,13 @@ class Product extends Model
     public function getFormattedPriceAttribute(): string
     {
         return $this->price ?: '₹'.number_format($this->numeric_price);
+    }
+
+    /**
+     * Stable unique barcode identifier linked to the Product ID.
+     */
+    public function barcodeValue(): string
+    {
+        return $this->barcode ?: 'MNH-'.str_pad((string) $this->id, 6, '0', STR_PAD_LEFT);
     }
 }
