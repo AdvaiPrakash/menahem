@@ -39,7 +39,10 @@ class ManualBillingController extends Controller
     {
         abort_unless(auth()->user()?->canEditContent(), 403);
 
-        $productsQuery = Product::query()->where('in_stock', true)->orderBy('name');
+        $productsQuery = Product::query()
+            ->where('in_stock', true)
+            ->where('stock_quantity', '>', 0)
+            ->orderBy('name');
         if (ClearanceItem::tableExists()) {
             $productsQuery->with('clearanceItem');
         }

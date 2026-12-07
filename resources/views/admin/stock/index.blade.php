@@ -80,14 +80,40 @@
 </div>
 
 <!-- Product Stock Table with Quick Adjustment Modal via Alpine.js -->
+@if($errors->any())
+    <div class="mb-4 p-3 bg-rose-50 border border-rose-300 text-rose-800 text-xs font-semibold">
+        {{ $errors->first() }}
+    </div>
+@endif
+
 <div x-data="{
     adjustModal: false,
     selectedProduct: null,
-    actionType: 'restock',
-    openAdjust(prod, action) {
+    actionType: 'manual_adjustment',
+    direction: 'add',
+    qty: 1,
+    modalError: '',
+    openAdjust(prod) {
         this.selectedProduct = prod;
-        this.actionType = action;
+        this.actionType = 'manual_adjustment';
+        this.direction = 'add';
+        this.qty = 1;
+        this.modalError = '';
         this.adjustModal = true;
+    },
+    validateAdjust(e) {
+        this.modalError = '';
+        const q = Number(this.qty || 0);
+        if (q < 1) {
+            e.preventDefault();
+            this.modalError = 'Quantity must be at least 1.';
+            return;
+        }
+        const isReduction = this.actionType === 'damaged' || (this.actionType === 'manual_adjustment' && this.direction === 'reduce');
+        if (isReduction && this.selectedProduct && (Number(this.selectedProduct.stock) - q) < 0) {
+            e.preventDefault();
+            this.modalError = `Cannot reduce stock below 0. Available stock is ${this.selectedProduct.stock}.`;
+        }
     }
 }">
     <div class="bg-white rounded-none border border-neutral-200 overflow-hidden">
@@ -122,8 +148,9 @@
                             <td class="py-3 px-4 text-xs font-medium text-neutral-700">
                                 {{ $prod->opening_stock }}
                             </td>
+                            @php $threshold = (int) ($prod->low_stock_threshold ?: 10); @endphp
                             <td class="py-3 px-4">
-                                <span class="text-xs font-black {{ $prod->stock_quantity <= 0 ? 'text-rose-600' : ($prod->stock_quantity <= 10 ? 'text-amber-600' : 'text-neutral-900') }}">
+                                <span class="inline-flex items-center px-2 py-0.5 text-xs font-black border {{ $prod->stock_quantity <= 0 ? 'bg-rose-50 text-rose-700 border-rose-300' : ($prod->stock_quantity <= $threshold ? 'bg-amber-50 text-amber-800 border-amber-300' : 'bg-emerald-50 text-emerald-800 border-emerald-200') }}">
                                     {{ $prod->stock_quantity }}
                                 </span>
                             </td>
@@ -135,7 +162,7 @@
                                     <span class="inline-flex items-center px-1.5 py-0.2 rounded-none text-[9px] font-bold uppercase tracking-wider bg-rose-100 text-rose-900 border border-rose-300">
                                         Out of Stock
                                     </span>
-                                @elseif($prod->stock_quantity <= ($prod->low_stock_threshold ?: 10))
+                                @elseif($prod->stock_quantity <= $threshold)
                                     <span class="inline-flex items-center px-1.5 py-0.2 rounded-none text-[9px] font-bold uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300">
                                         Low Stock
                                     </span>
@@ -146,25 +173,12 @@
                                 @endif
                             </td>
                             <td class="py-3 px-4 sm:px-6 text-right">
-                                <div class="flex items-center justify-end gap-1.5">
-                                    <button type="button" 
-                                            @click="openAdjust({{ json_encode(['id' => $prod->id, 'name' => $prod->name, 'stock' => $prod->stock_quantity]) }}, 'restock')"
-                                            class="px-2 py-1 text-[11px] font-bold rounded-none bg-neutral-900 text-white hover:bg-neutral-800 transition-colors border border-neutral-900 cursor-pointer">
-                                        + Stock
-                                    </button>
-                                    <button type="button" 
-                                            @click="openAdjust({{ json_encode(['id' => $prod->id, 'name' => $prod->name, 'stock' => $prod->stock_quantity]) }}, 'damaged')"
-                                            class="px-2 py-1 text-[11px] font-bold rounded-none bg-white text-rose-700 hover:bg-rose-50 border border-rose-300 transition-colors cursor-pointer"
-                                            title="Record Damaged">
-                                        Damaged
-                                    </button>
-                                    <button type="button" 
-                                            @click="openAdjust({{ json_encode(['id' => $prod->id, 'name' => $prod->name, 'stock' => $prod->stock_quantity]) }}, 'manual_adjustment')"
-                                            class="px-2 py-1 text-[11px] font-bold rounded-none bg-neutral-100 text-neutral-800 hover:bg-neutral-200 border border-neutral-300 transition-colors cursor-pointer"
-                                            title="Manual Adjustment">
-                                        Adjust
-                                    </button>
-                                </div>
+                                <button type="button"
+                                        @click="openAdjust({{ json_encode(['id' => $prod->id, 'name' => $prod->name, 'stock' => max(0, (int) $prod->stock_quantity)]) }})"
+                                        class="px-3 py-1.5 text-[11px] font-bold rounded-none bg-neutral-900 text-white hover:bg-black transition-colors border border-neutral-900 uppercase tracking-wider cursor-pointer"
+                                        title="Adjust Current Stock">
+                                    Adjust
+                                </button>
                             </td>
                         </tr>
                     @empty
@@ -204,20 +218,30 @@
             </div>
 
             <template x-if="selectedProduct">
-                <form :action="'/admin/stock/' + selectedProduct.id + '/adjust'" method="POST" class="space-y-4 text-xs">
+                <form :action="'/admin/stock/' + selectedProduct.id + '/adjust'" method="POST" @submit="validateAdjust($event)" class="space-y-4 text-xs">
                     @csrf
-                    <input type="hidden" name="movement_type" :value="actionType">
+
+                    <div x-show="modalError" class="p-2.5 bg-rose-50 border border-rose-300 text-rose-800 text-xs font-semibold" x-text="modalError"></div>
 
                     <div class="p-3 bg-neutral-50 rounded-none border border-neutral-200">
                         <p class="text-[10px] font-bold text-neutral-500 uppercase">Selected Product:</p>
                         <h4 class="text-xs font-black text-neutral-900 truncate mt-0.5" x-text="selectedProduct.name"></h4>
-                        <p class="text-[11px] text-neutral-600 mt-1">Available Stock: <strong class="text-neutral-900" x-text="selectedProduct.stock"></strong> units</p>
+                        <p class="text-[11px] text-neutral-600 mt-1">Current Stock: <strong class="text-neutral-900" x-text="selectedProduct.stock"></strong> units</p>
+                    </div>
+
+                    <div>
+                        <label class="block text-[10px] font-bold text-neutral-700 uppercase tracking-wider mb-1">Action</label>
+                        <select name="movement_type" x-model="actionType" class="w-full px-3 py-2 rounded-none border border-neutral-300 bg-white">
+                            <option value="manual_adjustment">Manual Adjustment</option>
+                            <option value="restock">Restock (+)</option>
+                            <option value="damaged">Damaged (-)</option>
+                        </select>
                     </div>
 
                     <template x-if="actionType === 'manual_adjustment'">
                         <div>
                             <label class="block text-[10px] font-bold text-neutral-700 uppercase tracking-wider mb-1">Adjustment Direction</label>
-                            <select name="adjustment_direction" class="w-full px-3 py-2 rounded-none border border-neutral-300 bg-white">
+                            <select name="adjustment_direction" x-model="direction" class="w-full px-3 py-2 rounded-none border border-neutral-300 bg-white">
                                 <option value="add">Add Units to Inventory (+)</option>
                                 <option value="reduce">Reduce Units from Inventory (-)</option>
                             </select>
@@ -231,6 +255,7 @@
                         </label>
                         <input type="number" 
                                name="quantity" 
+                               x-model.number="qty"
                                min="1" 
                                required 
                                placeholder="e.g. 10" 

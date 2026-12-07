@@ -800,6 +800,11 @@
             },
 
             selectProduct(row, prod) {
+                if (Number(prod.stock_quantity || 0) <= 0) {
+                    this.formError = `'${prod.name}' has ${prod.stock_quantity ?? 0} stock and cannot be billed.`;
+                    row.dropdownOpen = false;
+                    return;
+                }
                 row.product_id = String(prod.id);
                 row.dropdownOpen = false;
                 row.searchQuery = '';
@@ -837,6 +842,11 @@
             },
 
             addProductFromTopSearch(prod) {
+                if (Number(prod.stock_quantity || 0) <= 0) {
+                    this.formError = `'${prod.name}' has ${prod.stock_quantity ?? 0} stock and cannot be billed.`;
+                    this.topSearchOpen = false;
+                    return;
+                }
                 const existingRow = this.rows.find((r) => String(r.product_id) === String(prod.id));
                 if (existingRow) {
                     existingRow.quantity = Number(existingRow.quantity || 0) + 1;

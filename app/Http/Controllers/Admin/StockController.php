@@ -88,7 +88,7 @@ class StockController extends Controller
         $movementType = $validated['movement_type'];
 
         // Determine sign based on action
-        if (in_array($movementType, ['damaged'], true)) {
+        if ($movementType === 'damaged') {
             $delta = -$qty;
         } elseif ($movementType === 'manual_adjustment') {
             $direction = $request->input('adjustment_direction', 'add');
@@ -96,6 +96,12 @@ class StockController extends Controller
         } else {
             // restock or returned
             $delta = $qty;
+        }
+
+        if (((int) $product->stock_quantity + $delta) < 0) {
+            return back()
+                ->withInput()
+                ->withErrors(['quantity' => "Cannot reduce stock below 0. Current available stock for '{$product->name}' is {$product->stock_quantity}."]);
         }
 
         $userId = auth()->id();

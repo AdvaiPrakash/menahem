@@ -125,4 +125,42 @@ class AlterationBatch3Test extends TestCase
             ->assertOk()
             ->assertSee($product->barcode);
     }
+
+    public function test_negative_stock_adjustments_and_billing_zero_or_negative_stock_are_blocked(): void
+    {
+        $product = Product::create([
+            'name' => 'Silk Stole',
+            'slug' => 'silk-stole',
+            'category' => 'Stoles',
+            'category_slug' => 'stoles',
+            'price' => '₹900',
+            'numeric_price' => 900,
+            'stock_quantity' => 2,
+            'in_stock' => true,
+            'is_active' => true,
+        ]);
+
+        // Attempt to reduce 5 units when only 2 are in stock
+        $this->post(route('admin.stock.adjust', $product), [
+            'movement_type' => 'manual_adjustment',
+            'adjustment_direction' => 'reduce',
+            'quantity' => 5,
+        ])->assertSessionHasErrors('quantity');
+
+        $product->refresh();
+        $this->assertSame(2, $product->stock_quantity);
+
+        // Set product to 0 stock (or negative) and verify Manual Billing blocks it
+        $product->update(['stock_quantity' => 0, 'in_stock' => false]);
+
+        $this->post(route('admin.billing.store'), [
+            'billing_mode' => 'walk_in',
+            'customer_name' => 'Walk-in Guest',
+            'customer_phone' => '9876543210',
+            'payment_method' => 'Cash',
+            'items' => [
+                ['product_id' => $product->id, 'quantity' => 1, 'unit_price' => 900],
+            ],
+        ])->assertSessionHasErrors('items');
+    }
 }
