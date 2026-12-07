@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\Response;
@@ -603,7 +604,9 @@ class AccountsController extends Controller
         $totalDebit = round((float) (clone $ledgerQuery)->sum('debit_amount'), 2);
         $totalCredit = round((float) (clone $ledgerQuery)->sum('credit_amount'), 2);
 
-        $stockValue = round((float) Product::sum(DB::raw('stock_quantity * cost_price')), 2);
+        $stockValue = Schema::hasColumn('products', 'cost_price')
+            ? round((float) Product::sum(DB::raw('stock_quantity * cost_price')), 2)
+            : 0.0;
         $totalIncome = round((float) $active->sum('grand_total'), 2);
         $netBalance = round($totalIncome - $totalExpenses, 2);
 

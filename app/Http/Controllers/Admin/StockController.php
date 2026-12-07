@@ -12,6 +12,7 @@ use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 
 class StockController extends Controller
@@ -57,7 +58,9 @@ class StockController extends Controller
             ->whereColumn('stock_quantity', '<=', 'low_stock_threshold')
             ->count();
         $outOfStockProducts = Product::where('stock_quantity', '<=', 0)->count();
-        $totalStockValue = round((float) Product::sum(DB::raw('stock_quantity * cost_price')), 2);
+        $totalStockValue = Schema::hasColumn('products', 'cost_price')
+            ? round((float) Product::sum(DB::raw('stock_quantity * cost_price')), 2)
+            : 0.0;
 
         $recentlyAddedStock = StockMovement::whereIn('movement_type', ['initial', 'restock', 'purchase'])
             ->latest()
