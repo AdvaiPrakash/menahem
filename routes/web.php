@@ -16,6 +16,7 @@ use App\Http\Controllers\Admin\NotificationController as AdminNotificationContro
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\PaymentSettingController as AdminPaymentSettingController;
 use App\Http\Controllers\Admin\ProductController as AdminProductController;
+use App\Http\Controllers\Admin\PurchaseController as AdminPurchaseController;
 use App\Http\Controllers\Admin\ShippingSettingController as AdminShippingSettingController;
 use App\Http\Controllers\Admin\StockController as AdminStockController;
 use App\Http\Controllers\Admin\UserController as AdminUserController;
@@ -146,18 +147,28 @@ Route::prefix('admin')->name('admin.')->middleware(['web', 'admin'])->group(func
 
     // Products Management
     Route::resource('products', AdminProductController::class)->except(['show']);
+    Route::get('/products/{product}/qr', [AdminPurchaseController::class, 'productQr'])->name('products.qr');
+    Route::get('/qr/{code}', [AdminPurchaseController::class, 'resolveQr'])->name('qr.resolve');
 
     // Categories Management
     Route::resource('categories', AdminCategoryController::class)->except(['show']);
     Route::patch('/categories/{category}/toggle-status', [AdminCategoryController::class, 'toggleStatus'])->name('categories.toggle-status');
 
-    // Module 2: Order Management, Manual Billing & Invoice Download
+    // Module 2: Order Management & Invoice Download
     Route::get('/orders', [AdminOrderController::class, 'index'])->name('orders.index');
     Route::get('/orders/{order}', [AdminOrderController::class, 'show'])->name('orders.show');
     Route::patch('/orders/{order}/status', [AdminOrderController::class, 'updateStatus'])->name('orders.status');
     Route::get('/orders/{order}/invoice', [AdminOrderController::class, 'downloadInvoice'])->name('orders.invoice');
-    Route::get('/billing/create', [AdminManualBillingController::class, 'create'])->name('billing.create');
-    Route::post('/billing', [AdminManualBillingController::class, 'store'])->name('billing.store');
+    Route::get('/billing/create', fn () => redirect()->route('admin.purchases.create'))->name('billing.create');
+
+    // Purchase Entry & Purchase Management
+    Route::get('/purchases', [AdminPurchaseController::class, 'index'])->name('purchases.index');
+    Route::get('/purchases/create', [AdminPurchaseController::class, 'create'])->name('purchases.create');
+    Route::post('/purchases', [AdminPurchaseController::class, 'store'])->name('purchases.store');
+    Route::get('/purchases/{purchase}', [AdminPurchaseController::class, 'show'])->name('purchases.show');
+    Route::get('/purchases/{purchase}/edit', [AdminPurchaseController::class, 'edit'])->name('purchases.edit');
+    Route::put('/purchases/{purchase}', [AdminPurchaseController::class, 'update'])->name('purchases.update');
+    Route::get('/purchases/{purchase}/qr', [AdminPurchaseController::class, 'printQr'])->name('purchases.qr');
 
     // Accounts & Ledger Management
     Route::get('/accounts', [AdminAccountsController::class, 'index'])->name('accounts.index');

@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 class Product extends Model
 {
@@ -17,6 +19,7 @@ class Product extends Model
         'name',
         'slug',
         'sku',
+        'unique_code',
         'category',
         'category_slug',
         'category_slugs',
@@ -105,6 +108,61 @@ class Product extends Model
     public function clearanceItem(): HasOne
     {
         return $this->hasOne(ClearanceItem::class);
+    }
+
+    /**
+     * Purchase items relationship.
+     */
+    public function purchaseItems(): HasMany
+    {
+        return $this->hasMany(PurchaseItem::class);
+    }
+
+    /**
+     * Individual physical stock units relationship.
+     */
+    public function units(): HasMany
+    {
+        return $this->hasMany(ProductUnit::class);
+    }
+
+    /**
+     * Auto-assign a unique identification code on creation.
+     */
+    protected static function booted(): void
+    {
+        static::creating(function (Product $product): void {
+            if (empty($product->unique_code) && Schema::hasColumn('products', 'unique_code')) {
+                $product->unique_code = static::generateUniqueCode();
+            }
+        });
+    }
+
+    /**
+     * Generate a guaranteed-unique product identification code.
+     */
+    public static function generateUniqueCode(): string
+    {
+        do {
+            $code = 'MNH-PRD-'.strtoupper(Str::random(8));
+        } while (static::where('unique_code', $code)->exists());
+
+        return $code;
+    }
+
+    /**
+     * Ensure existing products have a unique identification code persisted.
+     */
+    public function ensureUniqueCode(): string
+    {
+        if (! empty($this->unique_code)) {
+            return $this->unique_code;
+        }
+
+        $this->unique_code = static::generateUniqueCode();
+        $this->saveQuietly();
+
+        return $this->unique_code;
     }
 
     /**

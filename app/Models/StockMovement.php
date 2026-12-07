@@ -18,6 +18,7 @@ class StockMovement extends Model
         'updated_quantity',
         'user_id',
         'order_id',
+        'purchase_id',
         'reason',
         'notes',
     ];
@@ -29,6 +30,7 @@ class StockMovement extends Model
             'quantity_changed' => 'integer',
             'updated_quantity' => 'integer',
             'order_id' => 'integer',
+            'purchase_id' => 'integer',
         ];
     }
 
@@ -47,11 +49,18 @@ class StockMovement extends Model
         return $this->belongsTo(Order::class);
     }
 
+    public function purchase(): BelongsTo
+    {
+        return $this->belongsTo(Purchase::class);
+    }
+
     public function movementTypeLabel(): string
     {
         return match ($this->movement_type) {
             'initial' => 'Initial Stock',
             'restock' => 'Stock Added',
+            'purchase' => 'Purchase Stock-In',
+            'purchase_edit' => 'Purchase Edited',
             'sold' => 'Product Sold',
             'order_cancelled' => 'Order Cancelled Restock',
             'order_returned' => 'Returned Product',
