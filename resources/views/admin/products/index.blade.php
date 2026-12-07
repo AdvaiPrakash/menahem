@@ -121,11 +121,6 @@
                                class="p-1.5 text-neutral-400 hover:text-neutral-900 rounded-none hover:bg-neutral-100 transition-colors" title="View on site">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                             </a>
-                            <a href="{{ route('admin.products.qr', $product) }}"
-                               class="px-2.5 py-1 rounded-none bg-white hover:bg-neutral-900 hover:text-white text-neutral-800 text-xs font-semibold transition-colors border border-neutral-300"
-                               title="Print Product QR Code">
-                                QR
-                            </a>
                             @if(auth()->user()->canEditContent())
                             <a href="{{ route('admin.products.edit', $product) }}" 
                                class="px-2.5 py-1 rounded-none bg-neutral-100 hover:bg-neutral-900 hover:text-white text-neutral-800 text-xs font-semibold transition-colors border border-neutral-300">
@@ -183,9 +178,6 @@
             <div class="flex items-center justify-between pt-2 border-t border-neutral-200">
                 <a href="{{ route('products.show', $product->id) }}" target="_blank" class="text-xs font-semibold text-neutral-600 hover:text-neutral-900 flex items-center gap-1">
                     <span>Preview</span> ↗
-                </a>
-                <a href="{{ route('admin.products.qr', $product) }}" class="px-3 py-1.5 rounded-none bg-white text-neutral-800 text-xs font-semibold border border-neutral-300">
-                    QR
                 </a>
                 @if(auth()->user()->canEditContent())
                 <div class="flex items-center gap-2">

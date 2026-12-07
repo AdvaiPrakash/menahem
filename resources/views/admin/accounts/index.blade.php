@@ -13,9 +13,9 @@
         <span>Export PDF</span>
     </a>
     @if(auth()->user()->canEditContent())
-        <a href="{{ route('admin.purchases.create') }}"
-           class="px-3.5 py-2 border border-neutral-900 bg-neutral-900 text-white hover:bg-black text-xs font-bold uppercase tracking-wider transition-colors">
-            + Purchase Entry
+        <a href="{{ route('admin.billing.create') }}"
+           class="px-3.5 py-2 border border-neutral-300 text-neutral-800 hover:bg-neutral-100 text-xs font-bold uppercase tracking-wider transition-colors">
+            + New Bill
         </a>
     @endif
 @endsection
