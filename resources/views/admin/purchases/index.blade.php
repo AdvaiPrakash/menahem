@@ -111,7 +111,7 @@
                                 {{ $purchase->items_count }}
                             </td>
                             <td class="px-4 py-3 text-neutral-700">
-                                @if($purchase->is_split_payment && $purchase->payments->count() > 0)
+                                @if($purchase->is_split_payment && $purchase->relationLoaded('payments') && $purchase->payments->count() > 0)
                                     <span class="font-semibold text-neutral-900">Split</span>
                                     <p class="text-[10px] text-neutral-500">
                                         {{ $purchase->payments->map(fn ($p) => $p->payment_method.' ₹'.number_format((float) $p->amount, 0))->implode(' + ') }}
@@ -123,11 +123,15 @@
                             <td class="px-4 py-3 text-right font-bold text-neutral-900 whitespace-nowrap">
                                 ₹{{ number_format((float) $purchase->total_amount, 2) }}
                             </td>
+                            @php
+                                $rowPaid = $purchase->total_paid ?? ($purchase->payment_status === 'paid' ? $purchase->total_amount : 0);
+                                $rowBalance = $purchase->balance_due ?? max(0, (float) $purchase->total_amount - (float) $rowPaid);
+                            @endphp
                             <td class="px-4 py-3 text-right font-semibold text-emerald-700 whitespace-nowrap">
-                                ₹{{ number_format((float) $purchase->total_paid, 2) }}
+                                ₹{{ number_format((float) $rowPaid, 2) }}
                             </td>
-                            <td class="px-4 py-3 text-right font-bold {{ (float) $purchase->balance_due > 0 ? 'text-rose-700' : 'text-neutral-500' }} whitespace-nowrap">
-                                ₹{{ number_format((float) $purchase->balance_due, 2) }}
+                            <td class="px-4 py-3 text-right font-bold {{ (float) $rowBalance > 0 ? 'text-rose-700' : 'text-neutral-500' }} whitespace-nowrap">
+                                ₹{{ number_format((float) $rowBalance, 2) }}
                             </td>
                             <td class="px-4 py-3 whitespace-nowrap">
                                 @php

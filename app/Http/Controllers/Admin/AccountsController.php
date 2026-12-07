@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -346,8 +347,16 @@ class AccountsController extends Controller
     {
         $query = $this->buildPurchaseFilteredQuery($request);
 
+        $relations = ['items'];
+        if (Schema::hasTable('vendors')) {
+            $relations[] = 'vendor';
+        }
+        if (Schema::hasTable('purchase_payments')) {
+            $relations[] = 'payments';
+        }
+
         $purchases = (clone $query)
-            ->with(['vendor', 'payments', 'items'])
+            ->with($relations)
             ->orderByDesc('purchase_date')
             ->orderByDesc('id')
             ->paginate(20)
@@ -518,25 +527,46 @@ class AccountsController extends Controller
      */
     protected function computePurchaseSummary(Builder $query): array
     {
-        $all = $query->with('payments')->get([
-            'id',
-            'total_amount',
-            'total_paid',
-            'balance_due',
-            'discount_amount',
-            'taxable_amount',
-            'tax_amount',
-            'payment_method',
-            'payment_status',
-            'is_split_payment',
-        ]);
+        $hasPaymentsTable = Schema::hasTable('purchase_payments');
+        $hasTotalPaid = Schema::hasColumn('purchases', 'total_paid');
+        $hasBalanceDue = Schema::hasColumn('purchases', 'balance_due');
+        $hasTaxable = Schema::hasColumn('purchases', 'taxable_amount');
+        $hasIsSplit = Schema::hasColumn('purchases', 'is_split_payment');
+
+        $columns = ['id', 'total_amount', 'discount_amount', 'tax_amount', 'payment_method', 'payment_status'];
+        if ($hasTotalPaid) {
+            $columns[] = 'total_paid';
+        }
+        if ($hasBalanceDue) {
+            $columns[] = 'balance_due';
+        }
+        if ($hasTaxable) {
+            $columns[] = 'taxable_amount';
+        }
+        if ($hasIsSplit) {
+            $columns[] = 'is_split_payment';
+        }
+
+        $all = ($hasPaymentsTable ? $query->with('payments') : $query)->get($columns);
 
         $cashTotal = 0.0;
         $upiTotal = 0.0;
         $otherTotal = 0.0;
+        $totalPaidSum = 0.0;
+        $balanceDueSum = 0.0;
 
         foreach ($all as $purchase) {
-            if ($purchase->payments->count() > 0) {
+            $paid = $hasTotalPaid
+                ? (float) $purchase->total_paid
+                : ($purchase->payment_status === 'paid' ? (float) $purchase->total_amount : 0.0);
+            $balance = $hasBalanceDue
+                ? (float) $purchase->balance_due
+                : max(0.0, (float) $purchase->total_amount - $paid);
+
+            $totalPaidSum += $paid;
+            $balanceDueSum += $balance;
+
+            if ($hasPaymentsTable && $purchase->payments->count() > 0) {
                 foreach ($purchase->payments as $payment) {
                     $m = strtolower((string) $payment->payment_method);
                     $amt = (float) $payment->amount;
@@ -550,13 +580,12 @@ class AccountsController extends Controller
                 }
             } else {
                 $m = strtolower((string) $purchase->payment_method);
-                $amt = (float) $purchase->total_paid;
                 if ($m === 'cash') {
-                    $cashTotal += $amt;
+                    $cashTotal += $paid;
                 } elseif ($m === 'upi') {
-                    $upiTotal += $amt;
+                    $upiTotal += $paid;
                 } else {
-                    $otherTotal += $amt;
+                    $otherTotal += $paid;
                 }
             }
         }
@@ -564,8 +593,8 @@ class AccountsController extends Controller
         return [
             'total_count' => $all->count(),
             'total_amount' => round((float) $all->sum('total_amount'), 2),
-            'total_paid' => round((float) $all->sum('total_paid'), 2),
-            'balance_due' => round((float) $all->sum('balance_due'), 2),
+            'total_paid' => round($totalPaidSum, 2),
+            'balance_due' => round($balanceDueSum, 2),
             'total_discount' => round((float) $all->sum('discount_amount'), 2),
             'total_tax' => round((float) $all->sum('tax_amount'), 2),
             'pending_count' => $all->whereIn('payment_status', ['pending', 'partial'])->count(),

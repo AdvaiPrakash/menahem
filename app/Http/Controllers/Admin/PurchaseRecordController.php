@@ -13,6 +13,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 
@@ -27,8 +28,17 @@ class PurchaseRecordController extends Controller
      */
     public function index(Request $request): View
     {
+        $hasPaymentsTable = Schema::hasTable('purchase_payments');
+        $hasTotalPaid = Schema::hasColumn('purchases', 'total_paid');
+        $hasBalanceDue = Schema::hasColumn('purchases', 'balance_due');
+
+        $relations = ['creator:id,name'];
+        if ($hasPaymentsTable) {
+            $relations[] = 'payments';
+        }
+
         $query = Purchase::query()
-            ->with(['creator:id,name', 'payments'])
+            ->with($relations)
             ->withCount('items')
             ->latest('purchase_date')
             ->latest('id');
@@ -48,11 +58,19 @@ class PurchaseRecordController extends Controller
 
         $purchases = $query->paginate(20)->withQueryString();
 
+        $totalSpend = (float) Purchase::sum('total_amount');
+        $totalPaid = $hasTotalPaid
+            ? (float) Purchase::sum('total_paid')
+            : (float) Purchase::where('payment_status', 'paid')->sum('total_amount');
+        $balanceDue = $hasBalanceDue
+            ? (float) Purchase::sum('balance_due')
+            : (float) Purchase::whereIn('payment_status', ['pending', 'partial'])->sum('total_amount');
+
         $summary = [
             'total_count' => Purchase::count(),
-            'total_spend' => (float) Purchase::sum('total_amount'),
-            'total_paid' => (float) Purchase::sum('total_paid'),
-            'balance_due' => (float) Purchase::sum('balance_due'),
+            'total_spend' => $totalSpend,
+            'total_paid' => $totalPaid,
+            'balance_due' => $balanceDue,
         ];
 
         return view('admin.purchases.index', [
@@ -69,15 +87,23 @@ class PurchaseRecordController extends Controller
     {
         abort_unless(auth()->user()?->canEditContent(), 403);
 
+        $productColumns = ['id', 'name', 'sku', 'price', 'numeric_price', 'stock_quantity', 'category'];
+        if (Schema::hasColumn('products', 'barcode')) {
+            $productColumns[] = 'barcode';
+        }
+        if (Schema::hasColumn('products', 'cost_price')) {
+            $productColumns[] = 'cost_price';
+        }
+
         $products = Product::query()
             ->orderBy('name')
-            ->get(['id', 'name', 'sku', 'barcode', 'price', 'numeric_price', 'cost_price', 'stock_quantity', 'category'])
+            ->get($productColumns)
             ->map(fn (Product $p): array => $this->formatProductForJs($p))
             ->values();
 
-        $vendors = Vendor::query()
-            ->orderBy('name')
-            ->get(['id', 'name', 'phone', 'email', 'gstin']);
+        $vendors = Schema::hasTable('vendors')
+            ? Vendor::query()->orderBy('name')->get(['id', 'name', 'phone', 'email', 'gstin'])
+            : collect();
 
         $categories = Category::query()
             ->orderBy('name')
