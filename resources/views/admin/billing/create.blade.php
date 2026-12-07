@@ -38,16 +38,48 @@
 
             <!-- LEFT COLUMN: Main Independently Scrollable Product Billing Section -->
             <div class="lg:col-span-7 flex flex-col min-h-0 bg-white border border-neutral-200">
-                <div class="shrink-0 px-4 sm:px-5 py-3.5 border-b border-neutral-200 bg-neutral-50/80 flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                        <h2 class="text-xs font-bold uppercase tracking-wider text-neutral-900">Product Billing</h2>
-                        <p class="text-[11px] text-neutral-500 mt-0.5">Search &amp; add items (all prices include 5% GST)</p>
+                <div class="shrink-0 px-4 sm:px-5 py-3.5 border-b border-neutral-200 bg-neutral-50/80 space-y-2.5">
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                            <h2 class="text-xs font-bold uppercase tracking-wider text-neutral-900">Product Billing</h2>
+                            <p class="text-[11px] text-neutral-500 mt-0.5">Search, scan barcode, &amp; add items (all prices include 5% GST)</p>
+                        </div>
+                        <button type="button"
+                                @click="addRow()"
+                                class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-neutral-900 hover:bg-black text-white text-xs font-bold uppercase tracking-wider cursor-pointer">
+                            <span>+ Add Item</span>
+                        </button>
                     </div>
-                    <button type="button"
-                            @click="addRow()"
-                            class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-neutral-900 hover:bg-black text-white text-xs font-bold uppercase tracking-wider cursor-pointer">
-                        <span>+ Add Item</span>
-                    </button>
+
+                    <!-- Barcode Scan Input + Camera Button -->
+                    <div class="flex items-stretch gap-2">
+                        <input type="text"
+                               x-model="barcodeInput"
+                               @keydown.enter.prevent="resolveBillingBarcode(barcodeInput)"
+                               placeholder="Scan or enter product barcode (e.g. MNH-000001)..."
+                               class="flex-1 px-3 py-1.5 text-xs border border-neutral-300 bg-white focus:outline-none focus:border-neutral-900">
+                        <button type="button"
+                                @click="resolveBillingBarcode(barcodeInput)"
+                                class="px-3 py-1.5 border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-800 text-[11px] font-bold uppercase tracking-wider cursor-pointer">
+                            Add
+                        </button>
+                        <button type="button"
+                                @click="openBillingScanner()"
+                                class="inline-flex items-center gap-1 px-3 py-1.5 bg-neutral-900 hover:bg-black text-white text-[11px] font-bold uppercase tracking-wider cursor-pointer">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"/>
+                            </svg>
+                            <span>Scan</span>
+                        </button>
+                    </div>
+
+                    <div x-show="barcodeNotFound" x-cloak class="p-2 bg-amber-50 border border-amber-300 text-amber-900 text-[11px] flex items-center justify-between gap-2">
+                        <span><strong>Product Not Found</strong> for barcode "<span class="font-mono" x-text="barcodeNotFound"></span>".</span>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <a href="{{ route('admin.products.create') }}" target="_blank" class="underline font-bold">Create Product</a>
+                            <button type="button" @click="barcodeNotFound = ''" class="font-bold cursor-pointer">&times;</button>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Independently Scrollable Product Rows -->
@@ -460,6 +492,34 @@
             </div>
         </div>
     </form>
+
+    <!-- Manual Billing Barcode / QR Scanner Modal -->
+    <div x-show="scannerModalOpen" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+        <div class="bg-white border border-neutral-300 w-full max-w-md p-5 space-y-4">
+            <div class="flex items-center justify-between border-b border-neutral-200 pb-2.5">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-neutral-900">Scan Product Barcode / QR</h3>
+                <button type="button" @click="closeBillingScanner()" class="text-neutral-500 hover:text-neutral-900 text-lg leading-none cursor-pointer">&times;</button>
+            </div>
+            <div class="space-y-3">
+                <div class="relative bg-neutral-900 aspect-video overflow-hidden flex items-center justify-center">
+                    <video x-ref="billingScannerVideo" class="w-full h-full object-cover" autoplay playsinline muted></video>
+                    <div x-show="scannerStatus" class="absolute bottom-2 left-2 right-2 px-2.5 py-1 bg-black/75 text-white text-[11px] text-center" x-text="scannerStatus"></div>
+                </div>
+                <div class="flex gap-2">
+                    <input type="text"
+                           x-model="manualScanCode"
+                           @keydown.enter.prevent="resolveBillingBarcode(manualScanCode)"
+                           placeholder="Or enter / USB-scan barcode here..."
+                           class="flex-1 px-3 py-2 text-xs border border-neutral-300 focus:outline-none focus:border-neutral-900">
+                    <button type="button"
+                            @click="resolveBillingBarcode(manualScanCode)"
+                            class="px-4 py-2 bg-neutral-900 hover:bg-black text-white text-xs font-bold uppercase tracking-wider cursor-pointer">
+                        Add
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
 </div>
 
 <script>
@@ -479,6 +539,13 @@
             pinValid: false,
             pinStatusMsg: '',
             pinDebounce: null,
+            barcodeInput: '',
+            barcodeNotFound: '',
+            scannerModalOpen: false,
+            scannerStatus: '',
+            manualScanCode: '',
+            mediaStream: null,
+            scanRafId: null,
             uidCounter: 1,
             splitUidCounter: 2,
             formError: '',
@@ -594,7 +661,8 @@
                     .filter((p) => {
                         const name = String(p.name || '').toLowerCase();
                         const sku = String(p.sku || '').toLowerCase();
-                        return name.includes(query) || sku.includes(query);
+                        const barcode = String(p.barcode || '').toLowerCase();
+                        return name.includes(query) || sku.includes(query) || barcode.includes(query) || String(p.id) === query;
                     })
                     .slice(0, 60);
             },
@@ -618,6 +686,100 @@
                 const matches = this.filteredProducts(row);
                 if (matches.length > 0) {
                     this.selectProduct(row, matches[0]);
+                }
+            },
+
+            resolveBillingBarcode(rawCode) {
+                const code = String(rawCode || '').trim();
+                if (!code) return;
+                this.barcodeNotFound = '';
+                const normalized = code.toLowerCase();
+                const match = this.products.find((p) =>
+                    String(p.barcode || '').toLowerCase() === normalized ||
+                    String(p.sku || '').toLowerCase() === normalized ||
+                    String(p.id) === code
+                );
+
+                if (!match) {
+                    this.barcodeNotFound = code;
+                    this.closeBillingScanner();
+                    return;
+                }
+
+                const existingRow = this.rows.find((r) => String(r.product_id) === String(match.id));
+                if (existingRow) {
+                    existingRow.quantity = Number(existingRow.quantity || 0) + 1;
+                    this.onTotalsInput();
+                } else {
+                    const emptyRow = this.rows.find((r) => !r.product_id);
+                    if (emptyRow) {
+                        this.selectProduct(emptyRow, match);
+                    } else {
+                        this.addRow();
+                        const newRow = this.rows[this.rows.length - 1];
+                        this.selectProduct(newRow, match);
+                    }
+                }
+
+                this.barcodeInput = '';
+                this.closeBillingScanner();
+            },
+
+            async openBillingScanner() {
+                this.scannerModalOpen = true;
+                this.manualScanCode = '';
+                this.scannerStatus = 'Starting camera...';
+
+                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                    this.scannerStatus = 'Camera unavailable. Enter or USB-scan barcode below.';
+                    return;
+                }
+
+                try {
+                    this.mediaStream = await navigator.mediaDevices.getUserMedia({
+                        video: { facingMode: 'environment' }
+                    });
+                    const video = this.$refs.billingScannerVideo;
+                    if (video) {
+                        video.srcObject = this.mediaStream;
+                    }
+
+                    if ('BarcodeDetector' in window) {
+                        this.scannerStatus = 'Point camera at barcode or QR code...';
+                        const detector = new window.BarcodeDetector({
+                            formats: ['ean_13', 'ean_8', 'code_128', 'code_39', 'qr_code', 'upc_a', 'upc_e']
+                        });
+                        const scanLoop = async () => {
+                            if (!this.scannerModalOpen) return;
+                            try {
+                                if (video && video.readyState >= 2) {
+                                    const codes = await detector.detect(video);
+                                    if (codes.length > 0 && codes[0].rawValue) {
+                                        this.resolveBillingBarcode(codes[0].rawValue);
+                                        return;
+                                    }
+                                }
+                            } catch (e) {}
+                            this.scanRafId = requestAnimationFrame(scanLoop);
+                        };
+                        this.scanRafId = requestAnimationFrame(scanLoop);
+                    } else {
+                        this.scannerStatus = 'Live barcode detector unsupported in this browser. Use USB scanner or enter code below.';
+                    }
+                } catch (err) {
+                    this.scannerStatus = 'Camera permission denied. Enter or USB-scan barcode below.';
+                }
+            },
+
+            closeBillingScanner() {
+                this.scannerModalOpen = false;
+                if (this.scanRafId) {
+                    cancelAnimationFrame(this.scanRafId);
+                    this.scanRafId = null;
+                }
+                if (this.mediaStream) {
+                    this.mediaStream.getTracks().forEach((t) => t.stop());
+                    this.mediaStream = null;
                 }
             },
 

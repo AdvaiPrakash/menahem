@@ -461,20 +461,17 @@
                     </div>
                 </div>
 
-                <div class="grid grid-cols-3 gap-2.5">
+                <div class="grid grid-cols-2 gap-2.5">
                     <div>
-                        <label class="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">Cost Price *</label>
+                        <label class="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">Cost / Original Price (₹)</label>
                         <input type="number" step="0.01" min="0" x-model="quickForm.cost_price"
+                               placeholder="Optional"
                                class="w-full px-3 py-2 text-xs border border-neutral-300 focus:outline-none focus:border-neutral-900">
                     </div>
                     <div>
-                        <label class="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">Selling Price *</label>
+                        <label class="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">Selling Price (₹)</label>
                         <input type="number" step="1" min="0" x-model="quickForm.numeric_price"
-                               class="w-full px-3 py-2 text-xs border border-neutral-300 focus:outline-none focus:border-neutral-900">
-                    </div>
-                    <div>
-                        <label class="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">MRP</label>
-                        <input type="number" step="1" min="0" x-model="quickForm.original_price"
+                               placeholder="Optional"
                                class="w-full px-3 py-2 text-xs border border-neutral-300 focus:outline-none focus:border-neutral-900">
                     </div>
                 </div>
@@ -771,14 +768,14 @@ function purchaseEntryForm() {
                 this.quickError = 'Product Name is required.';
                 return;
             }
-            if (this.quickForm.cost_price === '' || Number(this.quickForm.cost_price) < 0) {
-                this.quickError = 'Valid Cost Price is required.';
-                return;
-            }
-            if (this.quickForm.numeric_price === '' || Number(this.quickForm.numeric_price) < 0) {
-                this.quickError = 'Valid Selling Price is required.';
-                return;
-            }
+
+            const payload = {
+                name: this.quickForm.name.trim(),
+                category_id: this.quickForm.category_id || null,
+                cost_price: this.quickForm.cost_price !== '' ? this.quickForm.cost_price : null,
+                numeric_price: this.quickForm.numeric_price !== '' ? this.quickForm.numeric_price : null,
+                barcode: this.quickForm.barcode.trim() || null,
+            };
 
             this.quickSaving = true;
             try {
@@ -789,7 +786,7 @@ function purchaseEntryForm() {
                         'Accept': 'application/json',
                         'X-CSRF-TOKEN': @json(csrf_token()),
                     },
-                    body: JSON.stringify(this.quickForm),
+                    body: JSON.stringify(payload),
                 });
 
                 const data = await res.json();

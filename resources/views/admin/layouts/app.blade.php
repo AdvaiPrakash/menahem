@@ -151,10 +151,10 @@
                     <span>Products Catalog</span>
                 </a>
 
-                <a href="{{ route('admin.purchases.index') }}"
+                <a href="{{ route('admin.purchases.create') }}"
                    class="flex items-center gap-3 px-3 py-2 text-xs transition-colors border-l-2 {{ request()->routeIs('admin.purchases.*') ? 'bg-neutral-100 text-neutral-900 font-bold border-neutral-900' : 'text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900 border-transparent font-medium' }}">
                     <svg class="w-4 h-4 opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z"/></svg>
-                    <span>Purchase Record</span>
+                    <span>Purchase Entry</span>
                 </a>
 
                 <a href="{{ route('admin.stock.index') }}" 

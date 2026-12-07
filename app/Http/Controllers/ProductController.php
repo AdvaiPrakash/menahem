@@ -6,6 +6,7 @@ use App\Models\ClearanceItem;
 use App\Models\Product;
 use App\Services\CategoryService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 
 class ProductController extends Controller
@@ -22,6 +23,9 @@ class ProductController extends Controller
         // Augment with database products if available
         try {
             $dbProductsQuery = Product::query()->where('in_stock', true)->orderBy('sort_order', 'asc');
+            if (Schema::hasColumn('products', 'is_active')) {
+                $dbProductsQuery->where('is_active', true);
+            }
             if (ClearanceItem::tableExists()) {
                 $dbProductsQuery->with('clearanceItem');
             }
@@ -113,6 +117,9 @@ class ProductController extends Controller
         $product = null;
         try {
             $dbProductQuery = Product::query();
+            if (Schema::hasColumn('products', 'is_active')) {
+                $dbProductQuery->where('is_active', true);
+            }
             if (ClearanceItem::tableExists()) {
                 $dbProductQuery->with('clearanceItem');
             }

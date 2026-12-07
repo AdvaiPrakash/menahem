@@ -85,7 +85,7 @@ class PurchaseAlterationBatch2Test extends TestCase
         $product = Product::findOrFail($productData['id']);
         $this->assertSame(0, $product->stock_quantity);
         $this->assertFalse($product->in_stock);
-        $this->assertNotEmpty($product->barcode);
+        $this->assertNotEmpty($product->barcodeValue());
         $this->assertSame(0, StockMovement::where('product_id', $product->id)->count());
     }
 

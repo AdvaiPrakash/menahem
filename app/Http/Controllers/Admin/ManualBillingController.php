@@ -17,6 +17,7 @@ use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 
@@ -42,12 +43,18 @@ class ManualBillingController extends Controller
             $productsQuery->with('clearanceItem');
         }
 
+        $columns = ['id', 'name', 'sku', 'hsn_code', 'price', 'numeric_price', 'gst_rate', 'stock_quantity', 'image'];
+        if (Schema::hasColumn('products', 'barcode')) {
+            $columns[] = 'barcode';
+        }
+
         $products = $productsQuery
-            ->get(['id', 'name', 'sku', 'hsn_code', 'price', 'numeric_price', 'gst_rate', 'stock_quantity', 'image'])
+            ->get($columns)
             ->map(static fn (Product $p): array => [
                 'id' => $p->id,
                 'name' => $p->name,
                 'sku' => $p->sku,
+                'barcode' => $p->barcodeValue(),
                 'hsn_code' => $p->hsn_code,
                 'price' => $p->effectivePrice(),
                 'gst_rate' => (float) ($p->gst_rate ?? 5.0),

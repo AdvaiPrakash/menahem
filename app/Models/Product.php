@@ -39,6 +39,7 @@ class Product extends Model
         'wash_care',
         'shipping_returns',
         'in_stock',
+        'is_active',
         'stock_quantity',
         'opening_stock',
         'reserved_stock',
@@ -62,6 +63,7 @@ class Product extends Model
             'highlights' => 'array',
             'fabric_details' => 'array',
             'in_stock' => 'boolean',
+            'is_active' => 'boolean',
             'is_featured' => 'boolean',
             'is_bestseller' => 'boolean',
             'numeric_price' => 'integer',
@@ -224,5 +226,33 @@ class Product extends Model
     public function barcodeValue(): string
     {
         return $this->barcode ?: 'MNH-'.str_pad((string) $this->id, 6, '0', STR_PAD_LEFT);
+    }
+
+    /**
+     * Return a list of missing product details for incomplete-product notifications.
+     *
+     * @return array<int, string>
+     */
+    public function missingInformation(): array
+    {
+        $missing = [];
+
+        if (! $this->category_id && (empty($this->category) || strtolower((string) $this->category) === 'uncategorized')) {
+            $missing[] = 'Category Missing';
+        }
+        if ((int) $this->numeric_price <= 0) {
+            $missing[] = 'Selling Price Missing';
+        }
+        if ($this->cost_price === null && empty($this->original_price)) {
+            $missing[] = 'Cost / Original Price Missing';
+        }
+        if (empty($this->barcode)) {
+            $missing[] = 'Barcode Missing';
+        }
+        if (empty($this->image)) {
+            $missing[] = 'Product Images Missing';
+        }
+
+        return $missing;
     }
 }

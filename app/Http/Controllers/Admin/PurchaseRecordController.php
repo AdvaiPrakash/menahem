@@ -341,8 +341,8 @@ class PurchaseRecordController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'category_id' => ['nullable', 'integer', 'exists:categories,id'],
-            'cost_price' => ['required', 'numeric', 'min:0'],
-            'numeric_price' => ['required', 'integer', 'min:0'],
+            'cost_price' => ['nullable', 'numeric', 'min:0'],
+            'numeric_price' => ['nullable', 'integer', 'min:0'],
             'original_price' => ['nullable', 'numeric', 'min:0'],
             'sku' => ['nullable', 'string', 'max:100'],
             'barcode' => ['nullable', 'string', 'max:64', 'unique:products,barcode'],
@@ -360,36 +360,44 @@ class PurchaseRecordController extends Controller
                 $slug = $baseSlug.'-'.$counter++;
             }
 
-            $sellingPrice = (int) $validated['numeric_price'];
+            $sellingPrice = (int) ($validated['numeric_price'] ?? 0);
+            $costPrice = isset($validated['cost_price']) && $validated['cost_price'] !== ''
+                ? round((float) $validated['cost_price'], 2)
+                : null;
             $mrp = isset($validated['original_price']) && $validated['original_price'] !== ''
                 ? (int) round((float) $validated['original_price'])
                 : null;
 
-            $product = Product::create([
+            $data = [
                 'name' => trim($validated['name']),
                 'slug' => $slug,
                 'sku' => ! empty($validated['sku']) ? trim($validated['sku']) : null,
-                'barcode' => ! empty($validated['barcode']) ? trim($validated['barcode']) : null,
                 'category_id' => $category?->id,
                 'category' => $category?->name ?? 'Uncategorized',
                 'category_slug' => $category?->slug ?? 'uncategorized',
                 'category_slugs' => $category ? [$category->slug] : [],
                 'price' => '₹'.number_format($sellingPrice),
                 'numeric_price' => $sellingPrice,
-                'cost_price' => round((float) $validated['cost_price'], 2),
-                'original_price' => $mrp ? '₹'.number_format($mrp) : null,
+                'original_price' => $mrp ? '₹'.number_format($mrp) : ($costPrice !== null ? '₹'.number_format($costPrice, 0) : null),
+                'image' => null,
                 'stock_quantity' => 0,
                 'opening_stock' => 0,
                 'in_stock' => false,
                 'gst_rate' => 5.0,
                 'hsn_code' => '6304',
-            ]);
+            ];
 
-            if (! $product->barcode) {
-                $product->update([
-                    'barcode' => 'MNH-'.str_pad((string) $product->id, 6, '0', STR_PAD_LEFT),
-                ]);
+            if (Schema::hasColumn('products', 'barcode')) {
+                $data['barcode'] = ! empty($validated['barcode']) ? trim($validated['barcode']) : null;
             }
+            if (Schema::hasColumn('products', 'cost_price')) {
+                $data['cost_price'] = $costPrice;
+            }
+            if (Schema::hasColumn('products', 'is_active')) {
+                $data['is_active'] = false;
+            }
+
+            $product = Product::create($data);
 
             return $product->fresh();
         });

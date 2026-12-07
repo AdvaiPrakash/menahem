@@ -147,6 +147,9 @@ Route::prefix('admin')->name('admin.')->middleware(['web', 'admin'])->group(func
 
     // Products Management
     Route::resource('products', AdminProductController::class)->except(['show']);
+    Route::post('/products/{product}/stock', [AdminProductController::class, 'updateStock'])->name('products.update-stock');
+    Route::patch('/products/{product}/toggle-active', [AdminProductController::class, 'toggleActive'])->name('products.toggle-active');
+    Route::get('/products/{product}/barcode', [AdminProductController::class, 'barcode'])->name('products.barcode');
 
     // Categories Management
     Route::resource('categories', AdminCategoryController::class)->except(['show']);

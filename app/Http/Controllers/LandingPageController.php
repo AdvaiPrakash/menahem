@@ -24,6 +24,9 @@ class LandingPageController extends Controller
             $dbProductsQuery = Product::query()
                 ->where('in_stock', true)
                 ->orderBy('sort_order', 'asc');
+            if (Schema::hasColumn('products', 'is_active')) {
+                $dbProductsQuery->where('is_active', true);
+            }
             if ($hasClearanceTable) {
                 $dbProductsQuery->with('clearanceItem');
             }

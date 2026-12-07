@@ -6,14 +6,21 @@ use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\StockMovement;
+use App\Services\StockService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class ProductController extends Controller
 {
+    public function __construct(
+        protected StockService $stockService
+    ) {}
+
     /**
      * Display a listing of products with search and category filtering.
      */
@@ -22,11 +29,16 @@ class ProductController extends Controller
         $query = Product::query()->with('categoryItem');
 
         if ($search = $request->input('search')) {
-            $query->where(function ($q) use ($search) {
+            $hasBarcode = Schema::hasColumn('products', 'barcode');
+            $query->where(function ($q) use ($search, $hasBarcode) {
                 $q->where('name', 'like', "%{$search}%")
+                    ->orWhere('sku', 'like', "%{$search}%")
                     ->orWhere('material', 'like', "%{$search}%")
                     ->orWhere('category', 'like', "%{$search}%")
                     ->orWhere('desc', 'like', "%{$search}%");
+                if ($hasBarcode) {
+                    $q->orWhere('barcode', 'like', "%{$search}%");
+                }
             });
         }
 
@@ -42,6 +54,14 @@ class ProductController extends Controller
             }
         }
 
+        if ($visibility = $request->input('visibility')) {
+            if ($visibility === 'active' && Schema::hasColumn('products', 'is_active')) {
+                $query->where('is_active', true);
+            } elseif ($visibility === 'inactive' && Schema::hasColumn('products', 'is_active')) {
+                $query->where('is_active', false);
+            }
+        }
+
         $products = $query->orderBy('sort_order', 'asc')->orderBy('id', 'desc')->paginate(15)->withQueryString();
         $categories = Category::orderBy('name')->get();
 
@@ -51,6 +71,7 @@ class ProductController extends Controller
             'search' => $search,
             'selectedCategory' => $cat,
             'stockFilter' => $stock,
+            'visibilityFilter' => $visibility,
         ]);
     }
 
@@ -80,12 +101,14 @@ class ProductController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'sku' => ['nullable', 'string', 'max:100'],
+            'barcode' => ['nullable', 'string', 'max:64', 'unique:products,barcode'],
             'hsn_code' => ['nullable', 'string', 'max:20'],
             'gst_rate' => ['nullable', 'numeric', 'min:0', 'max:28'],
             'category_id' => ['nullable', 'exists:categories,id'],
             'material' => ['nullable', 'string', 'max:255'],
             'price' => ['nullable', 'string', 'max:50'],
-            'numeric_price' => ['required', 'integer', 'min:0'],
+            'numeric_price' => ['nullable', 'integer', 'min:0'],
+            'cost_price' => ['nullable', 'numeric', 'min:0'],
             'original_price' => ['nullable', 'string', 'max:50'],
             'stock_quantity' => ['nullable', 'integer', 'min:0'],
             'low_stock_threshold' => ['nullable', 'integer', 'min:1'],
@@ -105,6 +128,7 @@ class ProductController extends Controller
             'wash_care' => ['nullable', 'string', 'max:3000'],
             'shipping_returns' => ['nullable', 'string', 'max:3000'],
             'in_stock' => ['boolean'],
+            'is_active' => ['boolean'],
             'is_featured' => ['boolean'],
             'is_bestseller' => ['boolean'],
             'sort_order' => ['nullable', 'integer'],
@@ -115,13 +139,13 @@ class ProductController extends Controller
             $category = Category::find($validated['category_id']);
         }
 
-        // Handle primary & gallery image uploads
-        $imagePath = $validated['image'] ?? '/images/products/bedsheet-set.webp';
+        // Handle primary & gallery image uploads (keep null if none provided so incomplete status is accurate)
+        $imagePath = ! empty($validated['image']) ? trim((string) $validated['image']) : null;
         if ($request->hasFile('image_file')) {
             $imagePath = $this->storeUploadedImage($request->file('image_file'), $validated['name']);
         }
 
-        $gallery = [$imagePath];
+        $gallery = $imagePath ? [$imagePath] : [];
         if ($request->hasFile('gallery_files')) {
             foreach ($request->file('gallery_files') as $file) {
                 $uploaded = $this->storeUploadedImage($file, $validated['name']);
@@ -129,28 +153,38 @@ class ProductController extends Controller
                     $gallery[] = $uploaded;
                 }
             }
+            if (! $imagePath && $gallery !== []) {
+                $imagePath = $gallery[0];
+            }
         }
 
-        $price = ! empty($validated['price']) ? $validated['price'] : '₹'.number_format($validated['numeric_price']);
-        $stockQty = $validated['stock_quantity'] ?? 50;
+        $numericPrice = (int) ($validated['numeric_price'] ?? 0);
+        $price = ! empty($validated['price']) ? $validated['price'] : '₹'.number_format($numericPrice);
+        $stockQty = (int) ($validated['stock_quantity'] ?? 0);
+        $costPrice = isset($validated['cost_price']) && $validated['cost_price'] !== ''
+            ? round((float) $validated['cost_price'], 2)
+            : null;
+        $originalPrice = ! empty($validated['original_price'])
+            ? $validated['original_price']
+            : ($costPrice !== null ? '₹'.number_format((float) $costPrice, 0) : null);
 
-        $product = Product::create([
+        $productData = [
             'category_id' => $category?->id,
             'name' => $validated['name'],
-            'slug' => Str::slug($validated['name']),
-            'sku' => $validated['sku'] ?? ('MNH-'.strtoupper(Str::random(6))),
+            'slug' => Str::slug($validated['name']).'-'.strtolower(Str::random(4)),
+            'sku' => ! empty($validated['sku']) ? trim((string) $validated['sku']) : ('MNH-'.strtoupper(Str::random(6))),
             'hsn_code' => $validated['hsn_code'] ?? '6304',
             'gst_rate' => $validated['gst_rate'] ?? 5.00,
             'stock_quantity' => $stockQty,
             'opening_stock' => $stockQty,
             'low_stock_threshold' => $validated['low_stock_threshold'] ?? 10,
-            'category' => $category?->name ?? 'General',
-            'category_slug' => $category?->slug ?? 'general',
-            'category_slugs' => $category ? [$category->slug, $category->parent_slug] : ['general'],
+            'category' => $category?->name ?? 'Uncategorized',
+            'category_slug' => $category?->slug ?? 'uncategorized',
+            'category_slugs' => $category ? array_values(array_filter([$category->slug, $category->parent_slug])) : [],
             'material' => $validated['material'] ?? null,
             'price' => $price,
-            'numeric_price' => $validated['numeric_price'],
-            'original_price' => $validated['original_price'] ?? null,
+            'numeric_price' => $numericPrice,
+            'original_price' => $originalPrice,
             'rating' => $validated['rating'] ?? 5.0,
             'reviews' => $validated['reviews'] ?? 0,
             'badge' => $validated['badge'] ?? null,
@@ -165,17 +199,31 @@ class ProductController extends Controller
             'is_featured' => $request->boolean('is_featured'),
             'is_bestseller' => $request->boolean('is_bestseller'),
             'sort_order' => $validated['sort_order'] ?? 0,
-        ]);
+        ];
 
-        StockMovement::create([
-            'product_id' => $product->id,
-            'movement_type' => 'initial',
-            'previous_quantity' => 0,
-            'quantity_changed' => $stockQty,
-            'updated_quantity' => $stockQty,
-            'user_id' => auth()->id(),
-            'reason' => 'Product initial inventory',
-        ]);
+        if (Schema::hasColumn('products', 'barcode')) {
+            $productData['barcode'] = ! empty($validated['barcode']) ? trim((string) $validated['barcode']) : null;
+        }
+        if (Schema::hasColumn('products', 'cost_price')) {
+            $productData['cost_price'] = $costPrice;
+        }
+        if (Schema::hasColumn('products', 'is_active')) {
+            $productData['is_active'] = $request->boolean('is_active', true);
+        }
+
+        $product = Product::create($productData);
+
+        if ($stockQty > 0) {
+            StockMovement::create([
+                'product_id' => $product->id,
+                'movement_type' => 'initial',
+                'previous_quantity' => 0,
+                'quantity_changed' => $stockQty,
+                'updated_quantity' => $stockQty,
+                'user_id' => auth()->id(),
+                'reason' => 'Product initial inventory',
+            ]);
+        }
 
         return redirect()->route('admin.products.index')
             ->with('success', "Product '{$validated['name']}' created successfully.");
@@ -207,12 +255,14 @@ class ProductController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'sku' => ['nullable', 'string', 'max:100'],
+            'barcode' => ['nullable', 'string', 'max:64', Rule::unique('products', 'barcode')->ignore($product->id)],
             'hsn_code' => ['nullable', 'string', 'max:20'],
             'gst_rate' => ['nullable', 'numeric', 'min:0', 'max:28'],
             'category_id' => ['nullable', 'exists:categories,id'],
             'material' => ['nullable', 'string', 'max:255'],
             'price' => ['nullable', 'string', 'max:50'],
-            'numeric_price' => ['required', 'integer', 'min:0'],
+            'numeric_price' => ['nullable', 'integer', 'min:0'],
+            'cost_price' => ['nullable', 'numeric', 'min:0'],
             'original_price' => ['nullable', 'string', 'max:50'],
             'stock_quantity' => ['nullable', 'integer', 'min:0'],
             'low_stock_threshold' => ['nullable', 'integer', 'min:1'],
@@ -238,6 +288,7 @@ class ProductController extends Controller
             'wash_care' => ['nullable', 'string', 'max:3000'],
             'shipping_returns' => ['nullable', 'string', 'max:3000'],
             'in_stock' => ['boolean'],
+            'is_active' => ['boolean'],
             'is_featured' => ['boolean'],
             'is_bestseller' => ['boolean'],
             'sort_order' => ['nullable', 'integer'],
@@ -305,7 +356,8 @@ class ProductController extends Controller
             array_unshift($gallery, $imagePath);
         }
 
-        $price = ! empty($validated['price']) ? $validated['price'] : '₹'.number_format($validated['numeric_price']);
+        $numericPrice = (int) ($validated['numeric_price'] ?? $product->numeric_price ?? 0);
+        $price = ! empty($validated['price']) ? $validated['price'] : '₹'.number_format($numericPrice);
         $newStock = isset($validated['stock_quantity']) ? (int) $validated['stock_quantity'] : $product->stock_quantity;
 
         // Check if stock changed directly in edit form and log movement
@@ -322,7 +374,7 @@ class ProductController extends Controller
             ]);
         }
 
-        $product->update([
+        $updateData = [
             'category_id' => $category?->id,
             'name' => $validated['name'],
             'slug' => Str::slug($validated['name']),
@@ -336,7 +388,7 @@ class ProductController extends Controller
             'category_slugs' => $category ? array_unique(array_filter([$category->slug, $category->parent_slug])) : $product->category_slugs,
             'material' => $validated['material'] ?? null,
             'price' => $price,
-            'numeric_price' => $validated['numeric_price'],
+            'numeric_price' => $numericPrice,
             'original_price' => $validated['original_price'] ?? null,
             'rating' => $validated['rating'] ?? $product->rating,
             'reviews' => $validated['reviews'] ?? $product->reviews,
@@ -352,7 +404,21 @@ class ProductController extends Controller
             'is_featured' => $request->boolean('is_featured'),
             'is_bestseller' => $request->boolean('is_bestseller'),
             'sort_order' => $validated['sort_order'] ?? 0,
-        ]);
+        ];
+
+        if (Schema::hasColumn('products', 'barcode') && array_key_exists('barcode', $validated)) {
+            $updateData['barcode'] = ! empty($validated['barcode']) ? trim((string) $validated['barcode']) : null;
+        }
+        if (Schema::hasColumn('products', 'cost_price') && array_key_exists('cost_price', $validated)) {
+            $updateData['cost_price'] = $validated['cost_price'] !== null && $validated['cost_price'] !== ''
+                ? round((float) $validated['cost_price'], 2)
+                : null;
+        }
+        if (Schema::hasColumn('products', 'is_active')) {
+            $updateData['is_active'] = $request->boolean('is_active');
+        }
+
+        $product->update($updateData);
 
         return redirect()->route('admin.products.index')
             ->with('success', "Product '{$product->name}' updated successfully.");
@@ -370,6 +436,69 @@ class ProductController extends Controller
 
         return redirect()->route('admin.products.index')
             ->with('success', "Product '{$name}' deleted successfully.");
+    }
+
+    /**
+     * Update current stock quantity directly from Product Catalogue with audit trail.
+     */
+    public function updateStock(Request $request, Product $product): RedirectResponse
+    {
+        abort_unless(auth()->user()?->canEditContent(), 403);
+
+        $validated = $request->validate([
+            'stock_quantity' => ['required', 'integer', 'min:0'],
+            'reason' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $newQty = (int) $validated['stock_quantity'];
+        $delta = $newQty - (int) $product->stock_quantity;
+
+        if ($delta !== 0) {
+            $this->stockService->adjustStock(
+                $product,
+                $delta,
+                'manual_adjustment',
+                auth()->id(),
+                $validated['reason'] ?: 'Direct stock edit from Product Catalogue'
+            );
+        }
+
+        return back()->with('success', "Stock for '{$product->name}' updated to {$newQty}.");
+    }
+
+    /**
+     * Toggle Active / Inactive storefront visibility for a product.
+     */
+    public function toggleActive(Product $product): RedirectResponse
+    {
+        abort_unless(auth()->user()?->canEditContent(), 403);
+
+        if (Schema::hasColumn('products', 'is_active')) {
+            $product->update(['is_active' => ! $product->is_active]);
+            $state = $product->is_active ? 'activated' : 'deactivated';
+
+            return back()->with('success', "Product '{$product->name}' {$state} on storefront.");
+        }
+
+        return back()->with('error', 'Run pending migrations to enable Active / Inactive toggling.');
+    }
+
+    /**
+     * Generate (if missing) and display a printable barcode label for a product.
+     */
+    public function barcode(Product $product): View
+    {
+        if (Schema::hasColumn('products', 'barcode') && empty($product->barcode)) {
+            $product->update([
+                'barcode' => 'MNH-'.str_pad((string) $product->id, 6, '0', STR_PAD_LEFT),
+            ]);
+            $product->refresh();
+        }
+
+        return view('admin.products.barcode', [
+            'product' => $product,
+            'barcodeValue' => $product->barcodeValue(),
+        ]);
     }
 
     /**
