@@ -16,6 +16,7 @@ use App\Http\Controllers\Admin\NotificationController as AdminNotificationContro
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\PaymentSettingController as AdminPaymentSettingController;
 use App\Http\Controllers\Admin\ProductController as AdminProductController;
+use App\Http\Controllers\Admin\PurchaseController as AdminPurchaseController;
 use App\Http\Controllers\Admin\ShippingSettingController as AdminShippingSettingController;
 use App\Http\Controllers\Admin\StockController as AdminStockController;
 use App\Http\Controllers\Admin\UserController as AdminUserController;
@@ -163,6 +164,9 @@ Route::prefix('admin')->name('admin.')->middleware(['web', 'admin'])->group(func
     Route::get('/accounts', [AdminAccountsController::class, 'index'])->name('accounts.index');
     Route::get('/accounts/export-excel', [AdminAccountsController::class, 'exportExcel'])->name('accounts.export-excel');
     Route::get('/accounts/export-pdf', [AdminAccountsController::class, 'exportPdf'])->name('accounts.export-pdf');
+    Route::get('/accounts/reports/export', [AdminAccountsController::class, 'exportReport'])->name('accounts.reports.export');
+    Route::post('/accounts/expenses', [AdminAccountsController::class, 'storeExpense'])->name('accounts.expenses.store');
+    Route::post('/accounts/expenses/{expense}/void', [AdminAccountsController::class, 'voidExpense'])->name('accounts.expenses.void');
     Route::post('/accounts/{order}/cancel', [AdminAccountsController::class, 'cancel'])->name('accounts.cancel');
 
     // Module 1: Offer, Coupon & Clearance Sale Management
@@ -177,11 +181,21 @@ Route::prefix('admin')->name('admin.')->middleware(['web', 'admin'])->group(func
     Route::get('/settings/payment', [AdminPaymentSettingController::class, 'index'])->name('settings.payment');
     Route::post('/settings/payment', [AdminPaymentSettingController::class, 'update'])->name('settings.payment.update');
 
-    // Module 3: Inventory & Stock Management
+    // Module 3: Inventory & Stock Management + Purchase Entries
     Route::get('/stock', [AdminStockController::class, 'index'])->name('stock.index');
     Route::post('/stock/{product}/adjust', [AdminStockController::class, 'adjust'])->name('stock.adjust');
     Route::get('/stock/movements', [AdminStockController::class, 'movements'])->name('stock.movements');
     Route::get('/stock/analysis', [AdminStockController::class, 'analysis'])->name('stock.analysis');
+    Route::get('/stock/adjustments', [AdminStockController::class, 'adjustments'])->name('stock.adjustments');
+    Route::post('/stock/adjustments', [AdminStockController::class, 'storeAdjustment'])->name('stock.adjustments.store');
+
+    Route::get('/purchases', [AdminPurchaseController::class, 'index'])->name('purchases.index');
+    Route::get('/purchases/create', [AdminPurchaseController::class, 'create'])->name('purchases.create');
+    Route::post('/purchases', [AdminPurchaseController::class, 'store'])->name('purchases.store');
+    Route::get('/purchases/{purchase}', [AdminPurchaseController::class, 'show'])->name('purchases.show');
+    Route::get('/purchases/{purchase}/edit', [AdminPurchaseController::class, 'edit'])->name('purchases.edit');
+    Route::put('/purchases/{purchase}', [AdminPurchaseController::class, 'update'])->name('purchases.update');
+    Route::post('/purchases/{purchase}/cancel', [AdminPurchaseController::class, 'cancel'])->name('purchases.cancel');
 
     // Module 4: Unified Customer Leads Management
     Route::get('/leads', [AdminCustomerLeadController::class, 'index'])->name('leads.index');

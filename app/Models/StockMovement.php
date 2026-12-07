@@ -18,6 +18,10 @@ class StockMovement extends Model
         'updated_quantity',
         'user_id',
         'order_id',
+        'purchase_id',
+        'stock_adjustment_id',
+        'unit_cost',
+        'total_cost',
         'reason',
         'notes',
     ];
@@ -29,6 +33,10 @@ class StockMovement extends Model
             'quantity_changed' => 'integer',
             'updated_quantity' => 'integer',
             'order_id' => 'integer',
+            'purchase_id' => 'integer',
+            'stock_adjustment_id' => 'integer',
+            'unit_cost' => 'float',
+            'total_cost' => 'float',
         ];
     }
 
@@ -47,15 +55,30 @@ class StockMovement extends Model
         return $this->belongsTo(Order::class);
     }
 
+    public function purchase(): BelongsTo
+    {
+        return $this->belongsTo(Purchase::class);
+    }
+
+    public function stockAdjustment(): BelongsTo
+    {
+        return $this->belongsTo(StockAdjustment::class);
+    }
+
     public function movementTypeLabel(): string
     {
         return match ($this->movement_type) {
             'initial' => 'Initial Stock',
             'restock' => 'Stock Added',
+            'purchase' => 'Purchase Entry',
+            'purchase_edit' => 'Purchase Edited',
+            'purchase_reversal' => 'Purchase Reversal',
             'sold' => 'Product Sold',
             'order_cancelled' => 'Order Cancelled Restock',
             'order_returned' => 'Returned Product',
             'damaged' => 'Damaged / Discarded',
+            'lost' => 'Lost / Missing',
+            'write_off' => 'Stock Write-off',
             'manual_adjustment' => 'Manual Adjustment',
             default => ucfirst(str_replace('_', ' ', $this->movement_type)),
         };

@@ -25,6 +25,7 @@ class Product extends Model
         'gst_rate',
         'price',
         'numeric_price',
+        'cost_price',
         'original_price',
         'rating',
         'reviews',
@@ -63,6 +64,7 @@ class Product extends Model
             'is_featured' => 'boolean',
             'is_bestseller' => 'boolean',
             'numeric_price' => 'integer',
+            'cost_price' => 'float',
             'stock_quantity' => 'integer',
             'opening_stock' => 'integer',
             'reserved_stock' => 'integer',
@@ -97,6 +99,30 @@ class Product extends Model
     public function orderItems(): HasMany
     {
         return $this->hasMany(OrderItem::class);
+    }
+
+    /**
+     * Purchase items relationship.
+     */
+    public function purchaseItems(): HasMany
+    {
+        return $this->hasMany(PurchaseItem::class);
+    }
+
+    /**
+     * Stock adjustments relationship.
+     */
+    public function stockAdjustments(): HasMany
+    {
+        return $this->hasMany(StockAdjustment::class)->orderBy('id', 'desc');
+    }
+
+    /**
+     * Stock valuation based on weighted average purchase cost.
+     */
+    public function stockValuation(): float
+    {
+        return round((float) $this->stock_quantity * (float) $this->cost_price, 2);
     }
 
     /**

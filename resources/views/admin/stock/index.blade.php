@@ -4,7 +4,21 @@
 @section('header_title', 'Stock Management')
 
 @section('header_actions')
-    <div class="flex items-center gap-2">
+    <div class="flex flex-wrap items-center gap-2">
+        @if(auth()->user()->canEditContent())
+            <a href="{{ route('admin.purchases.create') }}"
+               class="px-3 py-1.5 rounded-none bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold uppercase tracking-wider transition-colors border border-emerald-700">
+                + Purchase Entry
+            </a>
+        @endif
+        <a href="{{ route('admin.purchases.index') }}"
+           class="px-3 py-1.5 rounded-none border border-neutral-300 text-neutral-800 text-xs font-bold uppercase tracking-wider hover:bg-neutral-100 transition-colors bg-white">
+            Purchase History
+        </a>
+        <a href="{{ route('admin.stock.adjustments') }}"
+           class="px-3 py-1.5 rounded-none border border-neutral-300 text-neutral-800 text-xs font-bold uppercase tracking-wider hover:bg-neutral-100 transition-colors bg-white">
+            Adjustments / Damage
+        </a>
         <a href="{{ route('admin.stock.movements') }}" 
            class="px-3 py-1.5 rounded-none border border-neutral-300 text-neutral-800 text-xs font-bold uppercase tracking-wider hover:bg-neutral-100 transition-colors bg-white">
             Movement History
@@ -18,7 +32,7 @@
 
 @section('content')
 <!-- Stock Dashboard KPI Statistics -->
-<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mb-5">
+<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mb-5">
     <div class="bg-white rounded-none p-4 border border-neutral-200">
         <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-widest">Total Products</p>
         <h3 class="text-xl font-black text-neutral-900 mt-1">{{ $totalProducts }}</h3>
@@ -27,6 +41,11 @@
     <div class="bg-white rounded-none p-4 border border-neutral-200">
         <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-widest">Available Units</p>
         <h3 class="text-xl font-black text-emerald-700 mt-1">{{ number_format($totalAvailableStock) }}</h3>
+    </div>
+
+    <div class="bg-white rounded-none p-4 border border-neutral-200">
+        <p class="text-[10px] font-bold text-neutral-500 uppercase tracking-widest">Stock Value (Cost)</p>
+        <h3 class="text-xl font-black text-neutral-900 mt-1">₹{{ number_format($totalStockValue ?? 0, 2) }}</h3>
     </div>
 
     <div class="bg-white rounded-none p-4 border border-neutral-200">
