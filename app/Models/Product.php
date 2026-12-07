@@ -155,6 +155,10 @@ class Product extends Model
      */
     public function ensureUniqueCode(): string
     {
+        if (! Schema::hasColumn('products', 'unique_code')) {
+            return $this->sku ?: 'MNH-PRD-'.$this->id;
+        }
+
         if (! empty($this->unique_code)) {
             return $this->unique_code;
         }

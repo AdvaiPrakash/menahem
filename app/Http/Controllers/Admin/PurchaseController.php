@@ -11,6 +11,7 @@ use App\Services\PurchaseService;
 use App\Services\QrCodeService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 
@@ -35,6 +36,20 @@ class PurchaseController extends Controller
      */
     public function index(Request $request): View
     {
+        if (! Schema::hasTable('purchases')) {
+            return view('admin.purchases.index', [
+                'purchases' => new \Illuminate\Pagination\LengthAwarePaginator([], 0, 15),
+                'totalPurchases' => 0,
+                'totalAmount' => 0.0,
+                'totalPaid' => 0.0,
+                'totalBalance' => 0.0,
+                'search' => '',
+                'paymentStatus' => null,
+                'fromDate' => null,
+                'toDate' => null,
+            ]);
+        }
+
         $query = Purchase::query()->withCount('items');
 
         if ($search = trim((string) $request->input('search', ''))) {
@@ -350,14 +365,20 @@ class PurchaseController extends Controller
      */
     protected function productOptions()
     {
+        $hasUniqueCode = Schema::hasColumn('products', 'unique_code');
+        $columns = ['id', 'name', 'sku', 'category', 'numeric_price', 'stock_quantity', 'material'];
+        if ($hasUniqueCode) {
+            $columns[] = 'unique_code';
+        }
+
         return Product::query()
             ->orderBy('name')
-            ->get(['id', 'name', 'sku', 'unique_code', 'category', 'numeric_price', 'stock_quantity', 'material'])
+            ->get($columns)
             ->map(static fn (Product $p): array => [
                 'id' => $p->id,
                 'name' => $p->name,
                 'sku' => $p->sku,
-                'unique_code' => $p->ensureUniqueCode(),
+                'unique_code' => $hasUniqueCode ? $p->ensureUniqueCode() : ($p->sku ?: 'MNH-PRD-'.$p->id),
                 'category' => $p->category,
                 'material' => $p->material,
                 'selling_price' => (float) $p->numeric_price,
@@ -371,6 +392,10 @@ class PurchaseController extends Controller
      */
     protected function vendorOptions()
     {
+        if (! Schema::hasTable('vendors')) {
+            return collect();
+        }
+
         return Vendor::query()
             ->orderBy('name')
             ->get(['id', 'name', 'gst_number', 'address', 'phone'])
