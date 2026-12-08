@@ -24,6 +24,11 @@ class AdminMiddleware
             // Preserve compatibility with existing feature tests using actingAs($staff)
             $user = Auth::guard('web')->user();
         } elseif (Auth::guard('web')->check()) {
+            $webUser = Auth::guard('web')->user();
+            if ($webUser && $webUser->isStaff() && ! $webUser->isCustomer()) {
+                return redirect()->guest(route('admin.login'))->with('error', 'Please sign in to access the administration panel.');
+            }
+
             abort(403, 'Unauthorized. Staff privileges required.');
         } else {
             return redirect()->guest(route('admin.login'))->with('error', 'Please sign in to access the administration panel.');
