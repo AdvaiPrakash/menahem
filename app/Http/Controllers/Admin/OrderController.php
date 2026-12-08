@@ -6,11 +6,14 @@ use App\Http\Controllers\Controller;
 use App\Models\EmailLog;
 use App\Models\Invoice;
 use App\Models\Order;
+use App\Models\Setting;
 use App\Models\StockMovement;
 use App\Services\AdminLiveDataService;
+use App\Services\InfluencerCommissionService;
 use App\Services\InvoiceService;
 use App\Services\OrderEmailService;
 use App\Services\StockService;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -121,6 +124,8 @@ class OrderController extends Controller
 
         $order->refresh();
 
+        app(InfluencerCommissionService::class)->syncOrderStatus($order);
+
         // Send fulfillment status email to customer only when order_status changed
         if ($previousOrderStatus !== (string) $order->order_status) {
             $this->orderEmailService->sendOrderStatusUpdate($order, $previousOrderStatus);
@@ -157,5 +162,69 @@ class OrderController extends Controller
         $pdf = $this->invoiceService->renderPdf($invoice);
 
         return $pdf->download("invoice-{$invoice->invoice_number}.pdf");
+    }
+
+    /**
+     * Download courier address label PDF for the selected order.
+     */
+    public function downloadAddressLabel(Order $order): Response
+    {
+        $data = $this->buildAddressLabelData($order);
+        $pdf = Pdf::loadView('admin.orders.address-label-pdf', $data)
+            ->setPaper('a4', 'portrait');
+
+        return $pdf->download("address-label-{$order->order_number}.pdf");
+    }
+
+    /**
+     * Render printable courier address label page for direct browser printing.
+     */
+    public function printAddressLabel(Order $order): View
+    {
+        return view('admin.orders.address-label-print', $this->buildAddressLabelData($order));
+    }
+
+    /**
+     * Assemble sender (FROM) and customer delivery (TO) details for an order label.
+     *
+     * @return array<string, mixed>
+     */
+    protected function buildAddressLabelData(Order $order): array
+    {
+        $officialAddress = "Karunya,\nNo. 52/1307, St. James Road,\nThykoodam, Kochi,\nErnakulam, Kerala.\nKochi 682019, Kerala, India.";
+        $sellerAddress = Setting::get('seller_address', $officialAddress) ?: $officialAddress;
+        $sellerPincode = Setting::get('seller_pincode', '') ?: '';
+        if ($sellerPincode === '' && preg_match('/\b(\d{6})\b/', $sellerAddress, $m) === 1) {
+            $sellerPincode = $m[1];
+        }
+
+        $from = [
+            'name' => Setting::get('seller_name', 'MENAHEM') ?: 'MENAHEM',
+            'address' => $sellerAddress,
+            'phone' => Setting::get('seller_phone', '+91 8129 4620 45') ?: '+91 8129 4620 45',
+            'pincode' => $sellerPincode ?: '682019',
+        ];
+
+        $shipping = is_array($order->shipping_address) ? $order->shipping_address : [];
+        $addressLines = array_values(array_filter([
+            trim((string) ($shipping['address_line1'] ?? '')),
+            trim((string) ($shipping['address_line2'] ?? '')),
+        ], static fn (string $line): bool => $line !== ''));
+
+        $to = [
+            'name' => $shipping['full_name'] ?? $order->customer_name ?? 'Customer',
+            'address' => implode(', ', $addressLines),
+            'city' => $shipping['city'] ?? '',
+            'state' => $shipping['state'] ?? '',
+            'country' => $shipping['country'] ?? 'India',
+            'pincode' => $shipping['pin_code'] ?? $shipping['pincode'] ?? '',
+            'phone' => $shipping['phone'] ?? $order->customer_phone ?? '',
+        ];
+
+        return [
+            'order' => $order->loadMissing('items'),
+            'from' => $from,
+            'to' => $to,
+        ];
     }
 }

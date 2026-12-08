@@ -2,9 +2,12 @@
 
 namespace App\Services;
 
+use App\Models\InternationalShippingRate;
 use App\Models\Setting;
+use App\Support\Countries;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
 
 class ShippingCalculationService
 {
@@ -27,6 +30,7 @@ class ShippingCalculationService
 
         $freeDistanceKm = (float) Setting::get('shipping_free_distance_km', 5);
         $chargePerKm = (float) Setting::get('shipping_charge_per_km', 10);
+        $kmEnabled = Setting::get('shipping_km_enabled', '1') !== '0';
 
         return [
             'origin_pincode' => $originPincode,
@@ -37,6 +41,7 @@ class ShippingCalculationService
             'origin_lng' => is_numeric($originLng) ? (float) $originLng : null,
             'free_distance_km' => max(0.0, $freeDistanceKm),
             'charge_per_km' => max(0.0, $chargePerKm),
+            'km_enabled' => $kmEnabled,
         ];
     }
 
@@ -85,6 +90,102 @@ class ShippingCalculationService
     {
         $settings = $this->getSettings();
         $rawPincode = (string) ($address['pincode'] ?? '');
+        $requestedCountry = trim((string) ($address['country'] ?? ''));
+
+        // Identify country reliably using postal code + address country context
+        $countryDetection = $this->pincodeService->detectCountryByPostalCode(
+            $rawPincode,
+            $requestedCountry !== '' ? $requestedCountry : null
+        );
+
+        if (empty($countryDetection['country']) || ! ($countryDetection['confident'] ?? false)) {
+            return [
+                'determined' => false,
+                'shipping_fee' => null,
+                'distance_km' => null,
+                'free_distance_km' => $settings['free_distance_km'],
+                'charge_per_km' => $settings['charge_per_km'],
+                'billable_distance_km' => null,
+                'is_free' => false,
+                'is_international' => false,
+                'country' => null,
+                'distance_source' => null,
+                'location' => null,
+                'message' => $countryDetection['message'] ?? 'Please verify your delivery country and postal code.',
+            ];
+        }
+
+        $resolvedCountry = (string) $countryDetection['country'];
+        $resolvedCountryCode = (string) ($countryDetection['country_code'] ?? Countries::findCodeByName($resolvedCountry) ?? '');
+
+        // International Shipping Path
+        if (strcasecmp($resolvedCountry, 'India') !== 0 && strcasecmp($resolvedCountryCode, 'IN') !== 0) {
+            if (! $countryDetection['valid']) {
+                return [
+                    'determined' => false,
+                    'shipping_fee' => null,
+                    'distance_km' => null,
+                    'free_distance_km' => $settings['free_distance_km'],
+                    'charge_per_km' => $settings['charge_per_km'],
+                    'billable_distance_km' => null,
+                    'is_free' => false,
+                    'is_international' => true,
+                    'country' => $resolvedCountry,
+                    'distance_source' => null,
+                    'location' => $countryDetection,
+                    'message' => $countryDetection['message'],
+                ];
+            }
+
+            $rateRecord = null;
+            if (Schema::hasTable('international_shipping_rates')) {
+                $rateRecord = InternationalShippingRate::query()
+                    ->where('is_active', true)
+                    ->where(function ($q) use ($resolvedCountry, $resolvedCountryCode): void {
+                        if ($resolvedCountryCode !== '') {
+                            $q->where('country_code', strtoupper($resolvedCountryCode));
+                        }
+                        $q->orWhere('country_name', $resolvedCountry);
+                    })
+                    ->first();
+            }
+
+            if (! $rateRecord) {
+                return [
+                    'determined' => false,
+                    'shipping_fee' => null,
+                    'distance_km' => null,
+                    'free_distance_km' => $settings['free_distance_km'],
+                    'charge_per_km' => $settings['charge_per_km'],
+                    'billable_distance_km' => null,
+                    'is_free' => false,
+                    'is_international' => true,
+                    'country' => $resolvedCountry,
+                    'distance_source' => 'international_unavailable',
+                    'location' => $countryDetection,
+                    'message' => 'Sorry, delivery is currently not available in your country.',
+                ];
+            }
+
+            $intlFee = round((float) $rateRecord->shipping_rate, 2);
+
+            return [
+                'determined' => true,
+                'shipping_fee' => $intlFee,
+                'distance_km' => null,
+                'free_distance_km' => $settings['free_distance_km'],
+                'charge_per_km' => $settings['charge_per_km'],
+                'billable_distance_km' => null,
+                'is_free' => $intlFee <= 0.0,
+                'is_international' => true,
+                'country' => $rateRecord->country_name,
+                'distance_source' => 'international_country_rate',
+                'location' => $countryDetection,
+                'message' => "International shipping to {$rateRecord->country_name}: ₹".number_format($intlFee, 2),
+            ];
+        }
+
+        // Domestic (India) Shipping Path
         $pinLookup = $this->pincodeService->lookup($rawPincode);
 
         if (! $pinLookup['valid']) {
@@ -96,9 +197,29 @@ class ShippingCalculationService
                 'charge_per_km' => $settings['charge_per_km'],
                 'billable_distance_km' => null,
                 'is_free' => false,
+                'is_international' => false,
+                'country' => 'India',
                 'distance_source' => null,
                 'location' => null,
                 'message' => $pinLookup['message'],
+            ];
+        }
+
+        // When kilometer-based delivery charge is disabled, do not apply KM charges
+        if (! ($settings['km_enabled'] ?? true)) {
+            return [
+                'determined' => true,
+                'shipping_fee' => 0.0,
+                'distance_km' => null,
+                'free_distance_km' => $settings['free_distance_km'],
+                'charge_per_km' => $settings['charge_per_km'],
+                'billable_distance_km' => 0.0,
+                'is_free' => true,
+                'is_international' => false,
+                'country' => 'India',
+                'distance_source' => 'km_disabled',
+                'location' => $pinLookup,
+                'message' => 'Free domestic delivery (distance-based charge disabled).',
             ];
         }
 

@@ -52,6 +52,17 @@
                    title="Download Invoice PDF">
                     Invoice
                 </a>
+                <a href="{{ route('admin.orders.address-label', $order) }}"
+                   class="px-2.5 py-1 text-xs font-semibold bg-white hover:bg-neutral-100 text-neutral-800 border border-neutral-300"
+                   title="Download Courier Address Label PDF">
+                    Address
+                </a>
+                <a href="{{ route('admin.orders.address-label.print', $order) }}"
+                   target="_blank"
+                   class="px-2.5 py-1 text-xs font-semibold bg-white hover:bg-neutral-100 text-neutral-800 border border-neutral-300"
+                   title="Print Courier Address Label">
+                    Print
+                </a>
             </div>
         </td>
     </tr>

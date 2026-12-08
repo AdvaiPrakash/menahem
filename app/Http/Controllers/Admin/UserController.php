@@ -19,7 +19,9 @@ class UserController extends Controller
      */
     public function index(): View
     {
-        $users = User::orderBy('created_at', 'desc')->paginate(15);
+        $users = User::whereIn('role', UserRole::staffRoles())
+            ->orderBy('created_at', 'desc')
+            ->paginate(15);
 
         return view('admin.users.index', [
             'users' => $users,
@@ -33,7 +35,7 @@ class UserController extends Controller
     {
         return view('admin.users.form', [
             'user' => new User,
-            'roles' => UserRole::cases(),
+            'roles' => UserRole::staffRoles(),
             'isEdit' => false,
         ]);
     }
@@ -43,11 +45,13 @@ class UserController extends Controller
      */
     public function store(Request $request): RedirectResponse
     {
+        $staffRoleValues = array_map(static fn (UserRole $r): string => $r->value, UserRole::staffRoles());
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
             'password' => ['required', 'string', 'min:8'],
-            'role' => ['required', Rule::enum(UserRole::class)],
+            'role' => ['required', Rule::in($staffRoleValues)],
         ]);
 
         User::create([
@@ -66,9 +70,11 @@ class UserController extends Controller
      */
     public function edit(User $user): View
     {
+        abort_if($user->isCustomer(), 404);
+
         return view('admin.users.form', [
             'user' => $user,
-            'roles' => UserRole::cases(),
+            'roles' => UserRole::staffRoles(),
             'isEdit' => true,
         ]);
     }
@@ -78,11 +84,15 @@ class UserController extends Controller
      */
     public function update(Request $request, User $user): RedirectResponse
     {
+        abort_if($user->isCustomer(), 404);
+
+        $staffRoleValues = array_map(static fn (UserRole $r): string => $r->value, UserRole::staffRoles());
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email,'.$user->id],
             'password' => ['nullable', 'string', 'min:8'],
-            'role' => ['required', Rule::enum(UserRole::class)],
+            'role' => ['required', Rule::in($staffRoleValues)],
         ]);
 
         // Guardrail: Cannot demote the last admin

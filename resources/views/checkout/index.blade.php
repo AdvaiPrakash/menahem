@@ -37,6 +37,8 @@
             shippingLine2: '',
             shippingCity: '',
             shippingState: '{{ $shippingSettings['origin_state'] ?? 'Maharashtra' }}',
+            shippingCountry: 'India',
+            isInternational: false,
             shippingPin: '',
             billingSame: true,
             billingLine1: '',
@@ -121,7 +123,9 @@
             },
 
             handlePinInput() {
-                const clean = String(this.shippingPin || '').replace(/\D/g, '').slice(0, 6);
+                const raw = String(this.shippingPin || '').trim();
+                const isIndia = (this.shippingCountry || 'India').toLowerCase() === 'india';
+                const clean = isIndia ? raw.replace(/\D/g, '').slice(0, 6) : raw.slice(0, 14);
                 this.shippingPin = clean;
                 this.pinLookupInfo = '';
                 this.shippingError = '';
@@ -132,12 +136,12 @@
                     this.shippingFee = 0;
                     this.shippingDistanceKm = null;
                     this.shippingBillableKm = null;
-                    this.shippingMessage = 'Enter delivery PIN code to calculate';
+                    this.shippingMessage = 'Enter delivery PIN / Postal code to calculate';
                     this.scheduleCalculateBreakdown(0);
                     return;
                 }
 
-                if (clean.length < 6) {
+                if (isIndia && clean.length < 6) {
                     this.pinLookupError = '';
                     this.shippingCalculated = false;
                     this.shippingFee = 0;
@@ -147,37 +151,60 @@
                     return;
                 }
 
+                if (!isIndia && clean.length < 3) {
+                    this.pinLookupError = '';
+                    this.shippingCalculated = false;
+                    return;
+                }
+
                 this.lookupPinCode(clean);
+            },
+
+            onCountryChange() {
+                this.isInternational = (this.shippingCountry || 'India').toLowerCase() !== 'india';
+                this.pinLookupError = '';
+                this.pinLookupInfo = '';
+                this.shippingError = '';
+                if (!this.isInternational && !@json(array_keys($states)).includes(this.shippingState)) {
+                    this.shippingState = '{{ $shippingSettings['origin_state'] ?? 'Maharashtra' }}';
+                } else if (this.isInternational && @json(array_keys($states)).includes(this.shippingState)) {
+                    this.shippingState = '';
+                }
+                if (this.shippingPin.trim().length >= 3) {
+                    this.lookupPinCode(this.shippingPin.trim());
+                } else {
+                    this.shippingCalculated = false;
+                    this.scheduleCalculateBreakdown(0);
+                }
             },
 
             validatePinOnBlur() {
                 const clean = String(this.shippingPin || '').trim();
-                if (clean.length > 0 && !/^[1-9]\d{5}$/.test(clean)) {
+                const isIndia = (this.shippingCountry || 'India').toLowerCase() === 'india';
+                if (isIndia && clean.length > 0 && !/^[1-9]\d{5}$/.test(clean)) {
                     this.pinLookupError = 'Please enter a valid 6-digit Indian PIN code.';
                     this.shippingCalculated = false;
                 }
             },
 
             lookupPinCode(pin) {
-                if (!/^[1-9]\d{5}$/.test(pin)) {
-                    this.pinLookupError = 'Please enter a valid 6-digit Indian PIN code (cannot start with 0).';
-                    this.pinLookupInfo = '';
-                    this.shippingCalculated = false;
-                    this.shippingError = this.pinLookupError;
-                    this.shippingMessage = 'Invalid PIN code';
-                    return;
-                }
+                const countryParam = encodeURIComponent(this.shippingCountry || 'India');
+                const cacheKey = (this.shippingCountry || 'India') + ':' + pin;
 
-                if (this.pinLookupCache[pin]) {
-                    const cached = this.pinLookupCache[pin];
+                if (this.pinLookupCache[cacheKey]) {
+                    const cached = this.pinLookupCache[cacheKey];
                     if (cached.valid) {
+                        if (cached.country) {
+                            this.shippingCountry = cached.country;
+                            this.isInternational = cached.country.toLowerCase() !== 'india';
+                        }
                         if (cached.city) this.shippingCity = cached.city;
                         if (cached.state) this.shippingState = cached.state;
                         this.pinLookupError = '';
-                        this.pinLookupInfo = [cached.post_office, cached.district, cached.state].filter(Boolean).join(', ');
+                        this.pinLookupInfo = [cached.post_office, cached.district, cached.state, cached.country].filter(Boolean).join(', ');
                         this.scheduleCalculateBreakdown(0);
                     } else {
-                        this.pinLookupError = cached.message || 'PIN code not found.';
+                        this.pinLookupError = cached.message || 'PIN / Postal code not found.';
                         this.pinLookupInfo = '';
                         this.shippingCalculated = false;
                         this.shippingError = this.pinLookupError;
@@ -189,31 +216,35 @@
                 this.pinLookupError = '';
                 this.pinLookupInfo = '';
 
-                fetch('{{ route('checkout.pincode-lookup') }}?pincode=' + encodeURIComponent(pin), {
+                fetch('{{ route('checkout.pincode-lookup') }}?pincode=' + encodeURIComponent(pin) + '&country=' + countryParam + '&detect_country=1', {
                     headers: { 'Accept': 'application/json' }
                 })
                 .then(r => r.json().then(data => ({ ok: r.ok, data })))
                 .then(({ ok, data }) => {
                     this.pinLookupLoading = false;
-                    this.pinLookupCache[pin] = data;
+                    this.pinLookupCache[cacheKey] = data;
 
                     if (ok && data.valid) {
+                        if (data.country) {
+                            this.shippingCountry = data.country;
+                            this.isInternational = data.country.toLowerCase() !== 'india';
+                        }
                         if (data.city) this.shippingCity = data.city;
                         if (data.state) this.shippingState = data.state;
                         this.pinLookupError = '';
-                        this.pinLookupInfo = [data.post_office, data.district, data.state].filter(Boolean).join(', ');
+                        this.pinLookupInfo = [data.post_office, data.district, data.state, data.country].filter(Boolean).join(', ');
                         this.scheduleCalculateBreakdown(0);
                     } else {
-                        this.pinLookupError = data.message || 'Invalid or unavailable Indian PIN code.';
+                        this.pinLookupError = data.message || 'Invalid or unavailable PIN / Postal code.';
                         this.pinLookupInfo = '';
                         this.shippingCalculated = false;
                         this.shippingError = this.pinLookupError;
-                        this.shippingMessage = 'Unable to verify PIN code';
+                        this.shippingMessage = 'Unable to verify postal code';
                     }
                 })
                 .catch(() => {
                     this.pinLookupLoading = false;
-                    this.pinLookupError = 'Unable to verify PIN code right now. Please try again.';
+                    this.pinLookupError = 'Unable to verify postal code right now. Please try again.';
                 });
             },
 
@@ -247,6 +278,7 @@
                         coupon_code: this.couponCode,
                         state: this.shippingState,
                         shipping_state: this.shippingState,
+                        shipping_country: this.shippingCountry,
                         shipping_city: this.shippingCity,
                         shipping_pin_code: cleanPin,
                         shipping_address_line1: this.shippingLine1,
@@ -355,7 +387,8 @@
                     window.scrollTo({ top: 100, behavior: 'smooth' });
                     return;
                 }
-                if (!/^[1-9]\d{5}$/.test(this.shippingPin.trim()) || this.pinLookupError) {
+                const isIndia = (this.shippingCountry || 'India').toLowerCase() === 'india';
+                if (isIndia && (!/^[1-9]\d{5}$/.test(this.shippingPin.trim()) || this.pinLookupError)) {
                     this.errorMessage = this.pinLookupError || 'Please enter a valid 6-digit Indian delivery PIN code.';
                     window.scrollTo({ top: 100, behavior: 'smooth' });
                     return;
@@ -385,6 +418,7 @@
                         shipping_address_line2: this.shippingLine2,
                         shipping_city: this.shippingCity,
                         shipping_state: this.shippingState,
+                        shipping_country: this.shippingCountry,
                         shipping_pin_code: this.shippingPin,
                         billing_same_as_shipping: this.billingSame,
                         billing_address_line1: this.billingLine1,
@@ -607,27 +641,38 @@
                                    class="w-full px-4 py-2.5 rounded-lg border border-neutral-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#74826B]/20 focus:border-[#74826B]">
                         </div>
 
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                             <div>
                                 <label class="block text-xs font-semibold text-[#2B3326] uppercase tracking-wider mb-1.5">
-                                    PIN Code <span class="text-rose-500">*</span>
+                                    Country <span class="text-rose-500">*</span>
+                                </label>
+                                <select x-model="shippingCountry" @change="onCountryChange()" required
+                                        class="w-full px-3 py-2.5 rounded-lg border border-neutral-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#74826B]/20 focus:border-[#74826B]">
+                                    @foreach($countries ?? ['IN' => 'India'] as $cCode => $cName)
+                                        <option value="{{ $cName }}">{{ $cName }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-semibold text-[#2B3326] uppercase tracking-wider mb-1.5">
+                                    PIN / Postal Code <span class="text-rose-500">*</span>
                                 </label>
                                 <div class="relative">
                                     <input type="text"
                                            x-model="shippingPin"
-                                           @input="handlePinInput()"
+                                           @input.debounce.350ms="handlePinInput()"
                                            @blur="validatePinOnBlur()"
-                                           placeholder="400051"
+                                           :placeholder="isInternational ? 'Postal / ZIP Code' : '400051'"
                                            required
-                                           maxlength="6"
-                                           inputmode="numeric"
+                                           maxlength="14"
                                            :class="pinLookupError ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/20' : 'border-neutral-200 focus:border-[#74826B] focus:ring-[#74826B]/20'"
                                            class="w-full px-4 py-2.5 rounded-lg border text-sm font-mono focus:outline-none focus:ring-2">
                                     <span x-show="pinLookupLoading" x-cloak class="absolute right-3 top-3 text-[11px] font-semibold text-[#74826B]">
                                         ...
                                     </span>
                                 </div>
-                                <p x-show="pinLookupLoading" x-cloak class="text-[11px] text-[#74826B] font-medium mt-1">Looking up PIN code...</p>
+                                <p x-show="pinLookupLoading" x-cloak class="text-[11px] text-[#74826B] font-medium mt-1">Looking up postal code...</p>
                                 <p x-show="!pinLookupLoading && pinLookupInfo" x-cloak class="text-[11px] text-emerald-700 font-medium mt-1">
                                     ✓ <span x-text="pinLookupInfo"></span>
                                 </p>
@@ -638,20 +683,22 @@
                                 <label class="block text-xs font-semibold text-[#2B3326] uppercase tracking-wider mb-1.5">
                                     City <span class="text-rose-500">*</span>
                                 </label>
-                                <input type="text" x-model="shippingCity" @input.debounce.450ms="if (shippingPin.length === 6) scheduleCalculateBreakdown(100)" placeholder="Mumbai" required
+                                <input type="text" x-model="shippingCity" @input.debounce.450ms="if (shippingPin.length >= 3) scheduleCalculateBreakdown(100)" placeholder="Mumbai" required
                                        class="w-full px-4 py-2.5 rounded-lg border border-neutral-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#74826B]/20 focus:border-[#74826B]">
                             </div>
 
                             <div>
                                 <label class="block text-xs font-semibold text-[#2B3326] uppercase tracking-wider mb-1.5">
-                                    State <span class="text-rose-500">*</span>
+                                    State / Region <span class="text-rose-500">*</span>
                                 </label>
-                                <select x-model="shippingState" @change="calculateBreakdown()" required
+                                <select x-show="!isInternational" x-model="shippingState" @change="calculateBreakdown()" :required="!isInternational"
                                         class="w-full px-3 py-2.5 rounded-lg border border-neutral-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#74826B]/20 focus:border-[#74826B]">
                                     @foreach($states as $stateName => $stateCode)
                                         <option value="{{ $stateName }}">{{ $stateName }}</option>
                                     @endforeach
                                 </select>
+                                <input x-show="isInternational" x-cloak type="text" x-model="shippingState" :required="isInternational" placeholder="State / Emirate / County"
+                                       class="w-full px-4 py-2.5 rounded-lg border border-neutral-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#74826B]/20 focus:border-[#74826B]">
                             </div>
                         </div>
 
@@ -737,6 +784,7 @@
                         </template>
                     </div>
 
+                    @if($hasActiveCoupons ?? false)
                     <!-- Module 1: Offer Code / Coupon Section -->
                     <div class="pt-4 border-t border-neutral-100">
                         <label class="block text-xs font-bold text-[#2B3326] uppercase tracking-wider mb-2">
@@ -774,6 +822,7 @@
                             <span>✕</span> <span x-text="couponError"></span>
                         </div>
                     </div>
+                    @endif
 
                     <!-- Price Breakdown Table -->
                     <div class="pt-5 mt-5 border-t border-neutral-200 space-y-2 text-xs">

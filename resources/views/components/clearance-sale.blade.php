@@ -7,6 +7,7 @@
     $products = $sale['products'] ?? [];
 @endphp
 
+@if(!empty($products))
 <section id="clearance-sale" class="py-14 sm:py-20 bg-white border-b border-neutral-200 relative overflow-hidden">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         
@@ -177,3 +178,4 @@
 
     </div>
 </section>
+@endif

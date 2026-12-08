@@ -102,6 +102,7 @@
                     <span>Overview</span>
                 </a>
 
+                @if(auth()->user()->canAccessSales())
                 <a href="{{ route('admin.orders.index') }}" 
                    class="flex items-center justify-between px-3 py-2 text-xs transition-colors border-l-2 {{ request()->routeIs('admin.orders.*') ? 'bg-neutral-100 text-neutral-900 font-bold border-neutral-900' : 'text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900 border-transparent font-medium' }}">
                     <div class="flex items-center gap-3">
@@ -111,8 +112,9 @@
                     @php $pendingOrders = \App\Models\Order::where('billing_type', '!=', 'walk_in')->whereIn('order_status', ['placed', 'processing', 'confirmed'])->count(); @endphp
                     <span id="admin-sidebar-orders-badge" class="px-1.5 py-0.2 text-[10px] font-bold bg-neutral-900 text-white {{ $pendingOrders > 0 ? '' : 'hidden' }}">{{ $pendingOrders }}</span>
                 </a>
+                @endif
 
-                @if(auth()->user()->canEditContent())
+                @if(auth()->user()->canEditContent() || auth()->user()->isAccounts() || auth()->user()->isSales())
                 <a href="{{ route('admin.billing.create') }}"
                    class="flex items-center gap-3 px-3 py-2 text-xs transition-colors border-l-2 {{ request()->routeIs('admin.billing.*') ? 'bg-neutral-100 text-neutral-900 font-bold border-neutral-900' : 'text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900 border-transparent font-medium' }}">
                     <svg class="w-4 h-4 opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
@@ -120,6 +122,7 @@
                 </a>
                 @endif
 
+                @if(auth()->user()->canAccessAccounts())
                 <div x-data="{ open: {{ request()->routeIs('admin.accounts.*') ? 'true' : 'false' }} }" class="space-y-0.5">
                     <button type="button"
                             @click="open = !open"
@@ -142,21 +145,31 @@
                            class="block px-3 py-1.5 text-xs transition-colors border-l-2 {{ request()->routeIs('admin.accounts.purchases*') ? 'bg-neutral-100 text-neutral-900 font-bold border-neutral-900' : 'text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900 border-transparent font-medium' }}">
                             Purchase
                         </a>
+                        <a href="{{ route('admin.accounts.razorpay-charges') }}"
+                           class="block px-3 py-1.5 text-xs transition-colors border-l-2 {{ request()->routeIs('admin.accounts.razorpay-charges*') ? 'bg-neutral-100 text-neutral-900 font-bold border-neutral-900' : 'text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900 border-transparent font-medium' }}">
+                            Razorpay Charges
+                        </a>
                     </div>
                 </div>
+                @endif
 
+                @if(!auth()->user()->isAccounts() && !auth()->user()->isSales())
                 <a href="{{ route('admin.products.index') }}" 
                    class="flex items-center gap-3 px-3 py-2 text-xs transition-colors border-l-2 {{ request()->routeIs('admin.products.*') ? 'bg-neutral-100 text-neutral-900 font-bold border-neutral-900' : 'text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900 border-transparent font-medium' }}">
                     <svg class="w-4 h-4 opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"/></svg>
                     <span>Products Catalog</span>
                 </a>
+                @endif
 
+                @if(auth()->user()->canAccessAccounts())
                 <a href="{{ route('admin.purchases.create') }}"
                    class="flex items-center gap-3 px-3 py-2 text-xs transition-colors border-l-2 {{ request()->routeIs('admin.purchases.*') ? 'bg-neutral-100 text-neutral-900 font-bold border-neutral-900' : 'text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900 border-transparent font-medium' }}">
                     <svg class="w-4 h-4 opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z"/></svg>
                     <span>Purchase Entry</span>
                 </a>
+                @endif
 
+                @if(!auth()->user()->isAccounts() && !auth()->user()->isSales())
                 <a href="{{ route('admin.stock.index') }}" 
                    class="flex items-center justify-between px-3 py-2 text-xs transition-colors border-l-2 {{ request()->routeIs('admin.stock.*') ? 'bg-neutral-100 text-neutral-900 font-bold border-neutral-900' : 'text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900 border-transparent font-medium' }}">
                     <div class="flex items-center gap-3">
@@ -179,19 +192,25 @@
                     <svg class="w-4 h-4 opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
                     <span>Categories & Drapes</span>
                 </a>
+                @endif
 
+                @if(!auth()->user()->isAccounts())
                 <a href="{{ route('admin.coupons.index') }}" 
-                   class="flex items-center gap-3 px-3 py-2 text-xs transition-colors border-l-2 {{ request()->routeIs('admin.coupons.*') ? 'bg-neutral-100 text-neutral-900 font-bold border-neutral-900' : 'text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900 border-transparent font-medium' }}">
+                   class="flex items-center gap-3 px-3 py-2 text-xs transition-colors border-l-2 {{ request()->routeIs('admin.coupons.*') || request()->routeIs('admin.influencers.*') ? 'bg-neutral-100 text-neutral-900 font-bold border-neutral-900' : 'text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900 border-transparent font-medium' }}">
                     <svg class="w-4 h-4 opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"/></svg>
                     <span>Offer & Coupons</span>
                 </a>
+                @endif
 
+                @if(!auth()->user()->isAccounts() && !auth()->user()->isSales())
                 <a href="{{ route('admin.clearance.index') }}"
                    class="flex items-center gap-3 px-3 py-2 text-xs transition-colors border-l-2 {{ request()->routeIs('admin.clearance.*') ? 'bg-neutral-100 text-neutral-900 font-bold border-neutral-900' : 'text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900 border-transparent font-medium' }}">
                     <svg class="w-4 h-4 opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                     <span>Clearance Sale</span>
                 </a>
+                @endif
 
+                @if(auth()->user()->canAccessSales())
                 <a href="{{ route('admin.leads.index') }}" 
                    class="flex items-center justify-between px-3 py-2 text-xs transition-colors border-l-2 {{ request()->routeIs('admin.leads.*') ? 'bg-neutral-100 text-neutral-900 font-bold border-neutral-900' : 'text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900 border-transparent font-medium' }}">
                     <div class="flex items-center gap-3">
@@ -209,7 +228,9 @@
                     @php $newCount = \App\Models\Inquiry::whereIn('status', ['new', 'pending'])->count(); @endphp
                     <span id="admin-sidebar-inquiries-badge" class="px-1.5 py-0.2 text-[10px] font-bold bg-amber-500 text-neutral-900 {{ $newCount > 0 ? '' : 'hidden' }}">{{ $newCount }}</span>
                 </a>
+                @endif
 
+                @if(!auth()->user()->isAccounts() && !auth()->user()->isSales())
                 <a href="{{ route('admin.email-logs.index') }}"
                    class="flex items-center justify-between px-3 py-2 text-xs transition-colors border-l-2 {{ request()->routeIs('admin.email-logs.*') ? 'bg-neutral-100 text-neutral-900 font-bold border-neutral-900' : 'text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900 border-transparent font-medium' }}">
                     <div class="flex items-center gap-3">
@@ -221,6 +242,7 @@
                         <span class="px-1.5 py-0.2 text-[10px] font-bold bg-red-600 text-white">{{ $emailAlertCount }}</span>
                     @endif
                 </a>
+                @endif
 
                 <a href="{{ \Illuminate\Support\Facades\Route::has('admin.analytics.index') ? route('admin.analytics.index') : url('/admin/analytics') }}"
                    class="flex items-center gap-3 px-3 py-2 text-xs transition-colors border-l-2 {{ request()->routeIs('admin.analytics.*') ? 'bg-neutral-100 text-neutral-900 font-bold border-neutral-900' : 'text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900 border-transparent font-medium' }}">

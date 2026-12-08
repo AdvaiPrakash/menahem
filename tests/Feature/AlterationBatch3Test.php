@@ -140,15 +140,23 @@ class AlterationBatch3Test extends TestCase
             'is_active' => true,
         ]);
 
-        // Attempt to reduce 5 units when only 2 are in stock
+        // Attempt to set a negative balance count
         $this->post(route('admin.stock.adjust', $product), [
-            'movement_type' => 'manual_adjustment',
-            'adjustment_direction' => 'reduce',
-            'quantity' => 5,
-        ])->assertSessionHasErrors('quantity');
+            'stock_quantity' => -3,
+            'reason' => 'Invalid negative test',
+        ])->assertSessionHasErrors('stock_quantity');
 
         $product->refresh();
         $this->assertSame(2, $product->stock_quantity);
+
+        // Set valid balance count
+        $this->post(route('admin.stock.adjust', $product), [
+            'stock_quantity' => 5,
+            'reason' => 'Shelf recount',
+        ])->assertRedirect();
+
+        $product->refresh();
+        $this->assertSame(5, $product->stock_quantity);
 
         // Set product to 0 stock (or negative) and verify Manual Billing blocks it
         $product->update(['stock_quantity' => 0, 'in_stock' => false]);

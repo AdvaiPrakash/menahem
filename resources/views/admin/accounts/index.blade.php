@@ -4,6 +4,10 @@
 @section('header_title', 'Accounts & Billing Ledger')
 
 @section('header_actions')
+    <a href="{{ route('admin.accounts.razorpay-charges') }}"
+       class="inline-flex items-center gap-1.5 px-3.5 py-2 border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-100 text-xs font-bold uppercase tracking-wider transition-colors">
+        <span>Razorpay Charges</span>
+    </a>
     <a href="{{ route('admin.accounts.export-excel', request()->query()) }}"
        class="inline-flex items-center gap-1.5 px-3.5 py-2 border border-emerald-700 bg-emerald-50 text-emerald-900 hover:bg-emerald-700 hover:text-white text-xs font-bold uppercase tracking-wider transition-colors">
         <span>Export Excel</span>

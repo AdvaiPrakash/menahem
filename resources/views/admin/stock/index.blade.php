@@ -4,7 +4,15 @@
 @section('header_title', 'Stock Management')
 
 @section('header_actions')
-    <div class="flex items-center gap-2">
+    <div class="flex flex-wrap items-center gap-2">
+        <a href="{{ route('admin.stock.export-excel', request()->query()) }}"
+           class="px-3 py-1.5 rounded-none border border-emerald-700 text-emerald-800 text-xs font-bold uppercase tracking-wider hover:bg-emerald-50 transition-colors bg-white">
+            Download Excel (.xlsx)
+        </a>
+        <a href="{{ route('admin.stock.export-pdf', request()->query()) }}"
+           class="px-3 py-1.5 rounded-none border border-rose-700 text-rose-800 text-xs font-bold uppercase tracking-wider hover:bg-rose-50 transition-colors bg-white">
+            Download PDF (.pdf)
+        </a>
         <a href="{{ route('admin.stock.movements') }}" 
            class="px-3 py-1.5 rounded-none border border-neutral-300 text-neutral-800 text-xs font-bold uppercase tracking-wider hover:bg-neutral-100 transition-colors bg-white">
             Movement History
@@ -89,30 +97,19 @@
 <div x-data="{
     adjustModal: false,
     selectedProduct: null,
-    actionType: 'manual_adjustment',
-    direction: 'add',
-    qty: 1,
+    balanceCount: 0,
     modalError: '',
     openAdjust(prod) {
         this.selectedProduct = prod;
-        this.actionType = 'manual_adjustment';
-        this.direction = 'add';
-        this.qty = 1;
+        this.balanceCount = Number(prod.stock || 0);
         this.modalError = '';
         this.adjustModal = true;
     },
     validateAdjust(e) {
         this.modalError = '';
-        const q = Number(this.qty || 0);
-        if (q < 1) {
+        if (this.balanceCount === '' || Number(this.balanceCount) < 0) {
             e.preventDefault();
-            this.modalError = 'Quantity must be at least 1.';
-            return;
-        }
-        const isReduction = this.actionType === 'damaged' || (this.actionType === 'manual_adjustment' && this.direction === 'reduce');
-        if (isReduction && this.selectedProduct && (Number(this.selectedProduct.stock) - q) < 0) {
-            e.preventDefault();
-            this.modalError = `Cannot reduce stock below 0. Available stock is ${this.selectedProduct.stock}.`;
+            this.modalError = 'Balance count cannot be negative.';
         }
     }
 }">
@@ -211,10 +208,8 @@
          style="display: none;">
         <div @click.away="adjustModal = false" class="bg-white rounded-none max-w-md w-full p-6 shadow-2xl border border-neutral-300">
             <div class="flex items-center justify-between pb-3 border-b border-neutral-200 mb-4">
-                <h3 class="text-xs font-bold uppercase tracking-wider text-neutral-900">
-                    <span x-text="actionType === 'restock' ? 'Add New Stock' : (actionType === 'damaged' ? 'Record Damaged Stock' : 'Manual Stock Adjustment')"></span>
-                </h3>
-                <button type="button" @click="adjustModal = false" class="text-neutral-400 hover:text-neutral-900 font-bold">✕</button>
+                <h3 class="text-xs font-bold uppercase tracking-wider text-neutral-900">Adjust Current Stock</h3>
+                <button type="button" @click="adjustModal = false" class="text-neutral-400 hover:text-neutral-900 font-bold cursor-pointer">✕</button>
             </div>
 
             <template x-if="selectedProduct">
@@ -230,43 +225,23 @@
                     </div>
 
                     <div>
-                        <label class="block text-[10px] font-bold text-neutral-700 uppercase tracking-wider mb-1">Action</label>
-                        <select name="movement_type" x-model="actionType" class="w-full px-3 py-2 rounded-none border border-neutral-300 bg-white">
-                            <option value="manual_adjustment">Manual Adjustment</option>
-                            <option value="restock">Restock (+)</option>
-                            <option value="damaged">Damaged (-)</option>
-                        </select>
-                    </div>
-
-                    <template x-if="actionType === 'manual_adjustment'">
-                        <div>
-                            <label class="block text-[10px] font-bold text-neutral-700 uppercase tracking-wider mb-1">Adjustment Direction</label>
-                            <select name="adjustment_direction" x-model="direction" class="w-full px-3 py-2 rounded-none border border-neutral-300 bg-white">
-                                <option value="add">Add Units to Inventory (+)</option>
-                                <option value="reduce">Reduce Units from Inventory (-)</option>
-                            </select>
-                        </div>
-                    </template>
-
-                    <div>
                         <label class="block text-[10px] font-bold text-neutral-700 uppercase tracking-wider mb-1">
-                            <span x-text="actionType === 'damaged' ? 'Damaged Units Quantity' : 'Quantity Units'"></span>
-                            <span class="text-rose-600">*</span>
+                            Balance Count <span class="text-rose-600">*</span>
                         </label>
-                        <input type="number" 
-                               name="quantity" 
-                               x-model.number="qty"
-                               min="1" 
-                               required 
-                               placeholder="e.g. 10" 
+                        <input type="number"
+                               name="stock_quantity"
+                               x-model.number="balanceCount"
+                               min="0"
+                               required
+                               placeholder="e.g. 25"
                                class="w-full px-3 py-2 rounded-none border border-neutral-300 font-bold focus:outline-none focus:border-neutral-900 bg-white">
                     </div>
 
                     <div>
                         <label class="block text-[10px] font-bold text-neutral-700 uppercase tracking-wider mb-1">Reason / Note</label>
-                        <input type="text" 
-                               name="reason" 
-                               placeholder="e.g. New shipment arrived, warehouse damage, shelf recount" 
+                        <input type="text"
+                               name="reason"
+                               placeholder="e.g. Physical count, warehouse recount, damaged"
                                class="w-full px-3 py-2 rounded-none border border-neutral-300 focus:outline-none focus:border-neutral-900 bg-white">
                     </div>
 

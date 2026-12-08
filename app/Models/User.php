@@ -39,6 +39,21 @@ class User extends Authenticatable
         return $this->role === UserRole::Admin || $this->role?->value === 'admin';
     }
 
+    public function isAccounts(): bool
+    {
+        return $this->role === UserRole::Accounts || $this->role?->value === 'accounts';
+    }
+
+    public function isSales(): bool
+    {
+        return $this->role === UserRole::Sales || $this->role?->value === 'sales';
+    }
+
+    public function isStaff(): bool
+    {
+        return in_array($this->role?->value ?? (string) $this->role, ['admin', 'accounts', 'sales', 'editor', 'viewer'], true);
+    }
+
     public function isEditor(): bool
     {
         return in_array($this->role?->value ?? (string) $this->role, ['admin', 'editor'], true);
@@ -46,7 +61,7 @@ class User extends Authenticatable
 
     public function isViewer(): bool
     {
-        return in_array($this->role?->value ?? (string) $this->role, ['admin', 'editor', 'viewer'], true);
+        return in_array($this->role?->value ?? (string) $this->role, ['admin', 'accounts', 'sales', 'editor', 'viewer'], true);
     }
 
     public function isCustomer(): bool
@@ -57,6 +72,16 @@ class User extends Authenticatable
     public function canEditContent(): bool
     {
         return $this->isEditor();
+    }
+
+    public function canAccessAccounts(): bool
+    {
+        return $this->isAdmin() || $this->isAccounts() || $this->isEditor() || $this->role === UserRole::Viewer;
+    }
+
+    public function canAccessSales(): bool
+    {
+        return $this->isAdmin() || $this->isSales() || $this->isEditor() || $this->role === UserRole::Viewer;
     }
 
     public function canManageUsers(): bool

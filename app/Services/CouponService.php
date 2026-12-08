@@ -95,4 +95,25 @@ class CouponService
     {
         $coupon->increment('used_count');
     }
+
+    /**
+     * Check whether at least one active, non-expired, non-exhausted offer code exists.
+     */
+    public function hasActiveEligibleCoupons(): bool
+    {
+        $now = Carbon::now();
+
+        return Coupon::query()
+            ->where('is_active', true)
+            ->where(function ($q) use ($now): void {
+                $q->whereNull('starts_at')->orWhere('starts_at', '<=', $now);
+            })
+            ->where(function ($q) use ($now): void {
+                $q->whereNull('expires_at')->orWhere('expires_at', '>=', $now);
+            })
+            ->where(function ($q): void {
+                $q->whereNull('usage_limit')->orWhereColumn('used_count', '<', 'usage_limit');
+            })
+            ->exists();
+    }
 }

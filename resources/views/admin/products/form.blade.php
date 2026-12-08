@@ -32,16 +32,87 @@
                            placeholder="e.g. 400TC Mulmul Cotton Bedsheet & Dohar Set">
                 </div>
 
-                <div>
-                    <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1.5">Category *</label>
-                    <select name="category_id" class="w-full px-4 py-2.5 rounded-none border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900 bg-white">
-                        <option value="">-- Select Category --</option>
-                        @foreach($categories as $cat)
-                            <option value="{{ $cat->id }}" {{ old('category_id', $product->category_id) == $cat->id ? 'selected' : '' }}>
-                                {{ $cat->name }} ({{ $cat->path ?: $cat->slug }})
-                            </option>
-                        @endforeach
-                    </select>
+                @php
+                    $categoriesJson = $categoriesData ?? $categories->map(fn ($c) => [
+                        'id' => (int) $c->id,
+                        'name' => (string) $c->name,
+                        'slug' => (string) $c->slug,
+                        'parent_id' => $c->parent_id !== null ? (int) $c->parent_id : null,
+                        'path' => $c->path,
+                    ])->values()->all();
+                    $initialChain = $selectedCategoryChain ?? (old('category_id', $product->category_id) ? [(int) old('category_id', $product->category_id)] : []);
+                @endphp
+                <div class="md:col-span-2"
+                     x-data="{
+                        allCategories: @js($categoriesJson),
+                        selectedLevels: @js(array_values($initialChain)),
+                        init() {
+                            if (this.selectedLevels.length === 0) {
+                                this.selectedLevels = [''];
+                            } else {
+                                // Append a trailing empty selector if the deepest selected category has children
+                                const lastId = Number(this.selectedLevels[this.selectedLevels.length - 1]);
+                                if (this.getChildren(lastId).length > 0) {
+                                    this.selectedLevels.push('');
+                                }
+                            }
+                        },
+                        getChildren(parentId) {
+                            const normalizedParent = parentId === null || parentId === '' ? null : Number(parentId);
+                            return this.allCategories.filter(c => (c.parent_id ?? null) === normalizedParent);
+                        },
+                        optionsForLevel(levelIndex) {
+                            if (levelIndex === 0) {
+                                return this.getChildren(null);
+                            }
+                            const parentVal = this.selectedLevels[levelIndex - 1];
+                            if (!parentVal) return [];
+                            return this.getChildren(Number(parentVal));
+                        },
+                        levelLabel(levelIndex) {
+                            if (levelIndex === 0) return 'Category *';
+                            if (levelIndex === 1) return 'Subcategory';
+                            return 'Subcategory (Level ' + (levelIndex + 1) + ')';
+                        },
+                        onLevelChange(levelIndex, value) {
+                            this.selectedLevels = this.selectedLevels.slice(0, levelIndex + 1);
+                            this.selectedLevels[levelIndex] = value ? Number(value) : '';
+                            if (value && this.getChildren(Number(value)).length > 0) {
+                                this.selectedLevels.push('');
+                            }
+                        },
+                        get finalCategoryId() {
+                            const filled = this.selectedLevels.filter(v => v !== '' && v !== null);
+                            return filled.length > 0 ? filled[filled.length - 1] : '';
+                        },
+                        get breadcrumbText() {
+                            const names = this.selectedLevels
+                                .filter(v => v !== '' && v !== null)
+                                .map(id => this.allCategories.find(c => c.id === Number(id))?.name)
+                                .filter(Boolean);
+                            return names.join(' \u2192 ');
+                        }
+                     }">
+                    <input type="hidden" name="category_id" :value="finalCategoryId">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                        <template x-for="(selectedId, levelIndex) in selectedLevels" :key="levelIndex">
+                            <div>
+                                <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1.5" x-text="levelLabel(levelIndex)"></label>
+                                <select :name="'category_levels[' + levelIndex + ']'"
+                                        :value="selectedId"
+                                        @change="onLevelChange(levelIndex, $event.target.value)"
+                                        class="w-full px-4 py-2.5 rounded-none border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900 bg-white">
+                                    <option value="" x-text="levelIndex === 0 ? '-- Select Category --' : '-- Select Subcategory --'"></option>
+                                    <template x-for="cat in optionsForLevel(levelIndex)" :key="cat.id">
+                                        <option :value="cat.id" :selected="Number(selectedId) === cat.id" x-text="cat.name"></option>
+                                    </template>
+                                </select>
+                            </div>
+                        </template>
+                    </div>
+                    <p x-show="breadcrumbText" class="text-xs text-neutral-500 mt-2">
+                        Selected hierarchy: <span class="font-semibold text-neutral-800" x-text="breadcrumbText"></span>
+                    </p>
                 </div>
 
                 <div>
@@ -157,28 +228,152 @@
             </div>
         </div>
 
-        <div class="bg-white p-6 rounded-none border border-neutral-200 shadow-none space-y-6">
-            <h2 class="text-sm font-bold uppercase tracking-wider text-neutral-500 border-b border-neutral-200 pb-3">Media &amp; Product Gallery</h2>
+        @php
+            $existingImages = $isEdit ? $product->allImages() : [];
+        @endphp
+        <div class="bg-white p-6 rounded-none border border-neutral-200 shadow-none space-y-6"
+             x-data="{
+                maxImages: 5,
+                existingCount: {{ count($existingImages) }},
+                removedExisting: [],
+                hasPrimaryFile: false,
+                primaryUrl: @js(old('image', $product->image ?? '')),
+                queuedFiles: [],
+                uploadError: '',
+                get activeExistingCount() {
+                    return Math.max(0, this.existingCount - this.removedExisting.length);
+                },
+                get totalSelectedCount() {
+                    const urlOrPrimary = (!{{ $isEdit ? 'true' : 'false' }} && (this.hasPrimaryFile || (this.primaryUrl && this.primaryUrl.trim() !== ''))) ? 1 : ({{ $isEdit ? 'true' : 'false' }} && this.hasPrimaryFile ? 1 : 0);
+                    return this.activeExistingCount + urlOrPrimary + this.queuedFiles.length;
+                },
+                get remainingSlots() {
+                    return Math.max(0, this.maxImages - this.totalSelectedCount);
+                },
+                toggleRemoveExisting(path, checked) {
+                    if (checked) {
+                        if (!this.removedExisting.includes(path)) this.removedExisting.push(path);
+                    } else {
+                        this.removedExisting = this.removedExisting.filter(p => p !== path);
+                    }
+                    this.uploadError = '';
+                },
+                handlePrimaryFileChange(event) {
+                    const file = event.target.files[0];
+                    this.uploadError = '';
+                    if (!file) {
+                        this.hasPrimaryFile = false;
+                        return;
+                    }
+                    if (!this.validateFile(file)) {
+                        event.target.value = '';
+                        this.hasPrimaryFile = false;
+                        return;
+                    }
+                    this.hasPrimaryFile = true;
+                    if (this.totalSelectedCount > this.maxImages) {
+                        this.uploadError = 'Maximum 5 images allowed per product. Remove an image to add another.';
+                        event.target.value = '';
+                        this.hasPrimaryFile = false;
+                    }
+                },
+                handleGallerySelect(event) {
+                    const files = Array.from(event.target.files || []);
+                    this.uploadError = '';
+                    for (const file of files) {
+                        if (this.totalSelectedCount >= this.maxImages) {
+                            this.uploadError = 'Maximum 5 images allowed per product.';
+                            break;
+                        }
+                        if (!this.validateFile(file)) {
+                            continue;
+                        }
+                        const isDup = this.queuedFiles.some(q => q.file.name === file.name && q.file.size === file.size);
+                        if (isDup) {
+                            this.uploadError = 'Duplicate image skipped: ' + file.name;
+                            continue;
+                        }
+                        this.queuedFiles.push({
+                            id: Date.now() + '_' + Math.random().toString(36).slice(2),
+                            file: file,
+                            name: file.name,
+                            sizeLabel: this.formatSize(file.size),
+                            preview: URL.createObjectURL(file)
+                        });
+                    }
+                    event.target.value = '';
+                    this.syncInputFiles();
+                },
+                removeQueuedFile(index) {
+                    const item = this.queuedFiles[index];
+                    if (item && item.preview) {
+                        URL.revokeObjectURL(item.preview);
+                    }
+                    this.queuedFiles.splice(index, 1);
+                    this.uploadError = '';
+                    this.syncInputFiles();
+                },
+                syncInputFiles() {
+                    if (!this.$refs.gallerySubmitInput) return;
+                    const dt = new DataTransfer();
+                    for (const item of this.queuedFiles) {
+                        dt.items.add(item.file);
+                    }
+                    this.$refs.gallerySubmitInput.files = dt.files;
+                },
+                validateFile(file) {
+                    const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif'];
+                    if (!allowed.includes(file.type)) {
+                        this.uploadError = 'Unsupported file type (' + file.name + '). Allowed: JPG, PNG, WebP, GIF.';
+                        return false;
+                    }
+                    if (file.size > 5 * 1024 * 1024) {
+                        this.uploadError = 'File too large (' + file.name + '). Max 5MB per image.';
+                        return false;
+                    }
+                    return true;
+                },
+                formatSize(bytes) {
+                    if (bytes < 1024) return bytes + ' B';
+                    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+                    return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+                }
+             }">
+            <div class="flex items-center justify-between border-b border-neutral-200 pb-3">
+                <h2 class="text-sm font-bold uppercase tracking-wider text-neutral-500">Media &amp; Product Gallery</h2>
+                <span class="text-xs font-semibold px-2.5 py-1 border border-neutral-200 bg-neutral-50 text-neutral-700"
+                      x-text="totalSelectedCount + ' / ' + maxImages + ' Images'"></span>
+            </div>
+
+            <div x-show="uploadError" x-cloak class="p-3 border border-rose-200 bg-rose-50 text-rose-700 text-xs font-semibold" x-text="uploadError"></div>
             
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
                 <div>
                     <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1.5">Primary Image Asset URL / Path</label>
-                    <input type="text" name="image" value="{{ old('image', $product->image) }}"
+                    <input type="text" name="image" x-model="primaryUrl"
                            class="w-full px-4 py-2.5 rounded-none border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900 bg-white"
                            placeholder="/images/products/bedsheet-set.webp">
                     <p class="text-xs text-neutral-400 mt-1">Direct public URL or local asset path</p>
                     
                     <div class="mt-4">
                         <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1.5">Or Upload New Primary Image</label>
-                        <input type="file" name="image_file" accept="image/*"
+                        <input type="file" name="image_file" accept="image/jpeg,image/png,image/webp,image/gif"
+                               @change="handlePrimaryFileChange($event)"
                                class="w-full text-xs text-neutral-500 file:mr-4 file:py-2 file:px-4 file:rounded-none file:border file:border-neutral-300 file:text-xs file:font-semibold file:bg-neutral-900 file:text-white hover:file:bg-black">
                     </div>
 
                     <div class="mt-4">
-                        <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1.5">Upload Additional Gallery Images (Multiple)</label>
-                        <input type="file" name="gallery_files[]" accept="image/*" multiple
-                               class="w-full text-xs text-neutral-500 file:mr-4 file:py-2 file:px-4 file:rounded-none file:border file:border-neutral-300 file:text-xs file:font-semibold file:bg-neutral-900 file:text-white hover:file:bg-black">
-                        <p class="text-[11px] text-neutral-400 mt-1">Select one or more photos (JPG, PNG, WebP, GIF, max 5MB each)</p>
+                        <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1.5">
+                            Add Gallery Images (Up to 5 Total)
+                        </label>
+                        <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple
+                               :disabled="remainingSlots === 0"
+                               @change="handleGallerySelect($event)"
+                               class="w-full text-xs text-neutral-500 file:mr-4 file:py-2 file:px-4 file:rounded-none file:border file:border-neutral-300 file:text-xs file:font-semibold file:bg-neutral-900 file:text-white hover:file:bg-black disabled:opacity-50">
+                        <input type="file" name="gallery_files[]" multiple x-ref="gallerySubmitInput" class="hidden">
+                        <p class="text-[11px] text-neutral-400 mt-1">
+                            Select multiple images together or add them one by one (JPG, PNG, WebP, GIF, max 5MB each, max 5 images).
+                        </p>
                     </div>
                 </div>
 
@@ -190,9 +385,30 @@
                 @endif
             </div>
 
-            @php
-                $existingImages = $isEdit ? $product->allImages() : [];
-            @endphp
+            <!-- Live Previews of Newly Queued Images -->
+            <div x-show="queuedFiles.length > 0" x-cloak class="pt-4 border-t border-neutral-200 space-y-3">
+                <p class="text-xs font-bold uppercase tracking-wider text-neutral-700">
+                    Selected Images Ready to Upload (<span x-text="queuedFiles.length"></span>)
+                </p>
+                <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                    <template x-for="(item, idx) in queuedFiles" :key="item.id">
+                        <div class="p-2 border border-neutral-200 bg-neutral-50 space-y-2 relative">
+                            <div class="aspect-square bg-white border border-neutral-200 overflow-hidden flex items-center justify-center">
+                                <img :src="item.preview" :alt="item.name" class="w-full h-full object-cover">
+                            </div>
+                            <div class="text-[10px] text-neutral-600 truncate" x-text="item.name"></div>
+                            <div class="flex items-center justify-between text-[10px]">
+                                <span class="text-neutral-400" x-text="item.sizeLabel"></span>
+                                <button type="button" @click="removeQueuedFile(idx)"
+                                        class="text-rose-700 font-bold hover:underline cursor-pointer">
+                                    Remove
+                                </button>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+            </div>
+
             @if(!empty($existingImages))
                 <div class="pt-4 border-t border-neutral-200 space-y-3">
                     <p class="text-xs font-bold uppercase tracking-wider text-neutral-700">
@@ -214,7 +430,9 @@
                                     </label>
 
                                     <label class="inline-flex items-center gap-1.5 text-rose-700 font-semibold cursor-pointer">
-                                        <input type="checkbox" name="remove_gallery[]" value="{{ $imgPath }}" class="border-rose-300 text-rose-700">
+                                        <input type="checkbox" name="remove_gallery[]" value="{{ $imgPath }}"
+                                               @change="toggleRemoveExisting('{{ $imgPath }}', $event.target.checked)"
+                                               class="border-rose-300 text-rose-700">
                                         <span>Remove</span>
                                     </label>
                                 </div>

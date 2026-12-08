@@ -37,7 +37,8 @@ class ManualBillingController extends Controller
      */
     public function create(): View
     {
-        abort_unless(auth()->user()?->canEditContent(), 403);
+        $u = auth()->user();
+        abort_unless($u && ($u->canEditContent() || $u->isAccounts() || $u->isSales()), 403);
 
         $productsQuery = Product::query()
             ->where('in_stock', true)
@@ -82,7 +83,8 @@ class ManualBillingController extends Controller
      */
     public function store(Request $request): RedirectResponse
     {
-        abort_unless(auth()->user()?->canEditContent(), 403);
+        $u = auth()->user();
+        abort_unless($u && ($u->canEditContent() || $u->isAccounts() || $u->isSales()), 403);
 
         $validated = $request->validate([
             'billing_mode' => ['nullable', 'string', 'in:manual_order,walk_in'],

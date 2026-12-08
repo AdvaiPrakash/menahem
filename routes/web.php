@@ -10,6 +10,7 @@ use App\Http\Controllers\Admin\CustomerLeadController as AdminCustomerLeadContro
 use App\Http\Controllers\Admin\CustomerUserController as AdminCustomerUserController;
 use App\Http\Controllers\Admin\DashboardController as AdminDashboardController;
 use App\Http\Controllers\Admin\EmailLogController as AdminEmailLogController;
+use App\Http\Controllers\Admin\InfluencerController as AdminInfluencerController;
 use App\Http\Controllers\Admin\InquiryController as AdminInquiryController;
 use App\Http\Controllers\Admin\ManualBillingController as AdminManualBillingController;
 use App\Http\Controllers\Admin\NotificationController as AdminNotificationController;
@@ -160,6 +161,8 @@ Route::prefix('admin')->name('admin.')->middleware(['web', 'admin'])->group(func
     Route::get('/orders/{order}', [AdminOrderController::class, 'show'])->name('orders.show');
     Route::patch('/orders/{order}/status', [AdminOrderController::class, 'updateStatus'])->name('orders.status');
     Route::get('/orders/{order}/invoice', [AdminOrderController::class, 'downloadInvoice'])->name('orders.invoice');
+    Route::get('/orders/{order}/address-label', [AdminOrderController::class, 'downloadAddressLabel'])->name('orders.address-label');
+    Route::get('/orders/{order}/address-label/print', [AdminOrderController::class, 'printAddressLabel'])->name('orders.address-label.print');
     Route::get('/billing/create', [AdminManualBillingController::class, 'create'])->name('billing.create');
     Route::post('/billing', [AdminManualBillingController::class, 'store'])->name('billing.store');
 
@@ -180,10 +183,17 @@ Route::prefix('admin')->name('admin.')->middleware(['web', 'admin'])->group(func
     Route::get('/accounts/purchases', [AdminAccountsController::class, 'purchases'])->name('accounts.purchases');
     Route::get('/accounts/purchases/export-excel', [AdminAccountsController::class, 'exportPurchasesExcel'])->name('accounts.purchases.export-excel');
     Route::get('/accounts/purchases/export-pdf', [AdminAccountsController::class, 'exportPurchasesPdf'])->name('accounts.purchases.export-pdf');
+    Route::get('/accounts/razorpay-charges', [AdminAccountsController::class, 'razorpayCharges'])->name('accounts.razorpay-charges');
+    Route::post('/accounts/razorpay-charges/{transaction}/reconcile', [AdminAccountsController::class, 'reconcileRazorpayCharge'])->name('accounts.razorpay-charges.reconcile');
 
     // Module 1: Offer, Coupon & Clearance Sale Management
     Route::resource('coupons', AdminCouponController::class)->except(['show']);
     Route::patch('/coupons/{coupon}/toggle', [AdminCouponController::class, 'toggle'])->name('coupons.toggle');
+    Route::get('/influencers', [AdminInfluencerController::class, 'index'])->name('influencers.index');
+    Route::post('/influencers', [AdminInfluencerController::class, 'store'])->name('influencers.store');
+    Route::put('/influencers/{influencer}', [AdminInfluencerController::class, 'update'])->name('influencers.update');
+    Route::post('/influencers/{influencer}/payments', [AdminInfluencerController::class, 'storePayment'])->name('influencers.payments.store');
+    Route::get('/influencers/export-csv', [AdminInfluencerController::class, 'exportCsv'])->name('influencers.export-csv');
     Route::get('/clearance-sale', [AdminClearanceSaleController::class, 'index'])->name('clearance.index');
     Route::post('/clearance-sale', [AdminClearanceSaleController::class, 'store'])->name('clearance.store');
     Route::put('/clearance-sale/{clearanceItem}', [AdminClearanceSaleController::class, 'update'])->name('clearance.update');
@@ -195,6 +205,8 @@ Route::prefix('admin')->name('admin.')->middleware(['web', 'admin'])->group(func
 
     // Module 3: Inventory & Stock Management
     Route::get('/stock', [AdminStockController::class, 'index'])->name('stock.index');
+    Route::get('/stock/export-excel', [AdminStockController::class, 'exportExcel'])->name('stock.export-excel');
+    Route::get('/stock/export-pdf', [AdminStockController::class, 'exportPdf'])->name('stock.export-pdf');
     Route::post('/stock/{product}/adjust', [AdminStockController::class, 'adjust'])->name('stock.adjust');
     Route::get('/stock/movements', [AdminStockController::class, 'movements'])->name('stock.movements');
     Route::get('/stock/analysis', [AdminStockController::class, 'analysis'])->name('stock.analysis');
@@ -222,6 +234,9 @@ Route::prefix('admin')->name('admin.')->middleware(['web', 'admin'])->group(func
     Route::middleware('admin:admin')->group(function () {
         Route::get('/settings/shipping', [AdminShippingSettingController::class, 'index'])->name('settings.shipping');
         Route::post('/settings/shipping', [AdminShippingSettingController::class, 'update'])->name('settings.shipping.update');
+        Route::post('/settings/shipping/international', [AdminShippingSettingController::class, 'storeInternationalRate'])->name('settings.shipping.international.store');
+        Route::put('/settings/shipping/international/{rate}', [AdminShippingSettingController::class, 'updateInternationalRate'])->name('settings.shipping.international.update');
+        Route::delete('/settings/shipping/international/{rate}', [AdminShippingSettingController::class, 'destroyInternationalRate'])->name('settings.shipping.international.destroy');
         Route::resource('users', AdminUserController::class)->except(['show']);
         Route::get('/customers', [AdminCustomerUserController::class, 'index'])->name('customers.index');
         Route::get('/customers/{user}', [AdminCustomerUserController::class, 'show'])->name('customers.show');

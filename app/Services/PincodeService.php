@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\Countries;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 
@@ -92,6 +93,168 @@ class PincodeService
             'longitude' => null,
             'source' => null,
             'message' => "PIN code {$pincode} was not found. Please check and enter a valid Indian PIN code.",
+        ];
+    }
+
+    /**
+     * Detect country and validate postal/PIN code using address country context and unambiguous postal patterns.
+     *
+     * @return array<string, mixed>
+     */
+    public function detectCountryByPostalCode(string $rawPostalCode, ?string $selectedCountry = null): array
+    {
+        $trimmedCode = trim($rawPostalCode);
+        $country = trim((string) $selectedCountry);
+
+        // If explicitly India, or no country selected and matches Indian 6-digit PIN in local/IndiaPost dataset
+        if (strcasecmp($country, 'India') === 0 || strcasecmp($country, 'IN') === 0) {
+            return array_merge($this->lookup($trimmedCode), [
+                'country' => 'India',
+                'country_code' => 'IN',
+                'confident' => true,
+            ]);
+        }
+
+        if ($country === '' || strcasecmp($country, 'auto') === 0) {
+            // Check unambiguous alphanumeric postal formats first
+            if (preg_match('/^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i', $trimmedCode) === 1) {
+                return [
+                    'valid' => true,
+                    'pincode' => strtoupper($trimmedCode),
+                    'city' => null,
+                    'district' => null,
+                    'post_office' => null,
+                    'state' => null,
+                    'country' => 'United Kingdom',
+                    'country_code' => 'GB',
+                    'confident' => true,
+                    'source' => 'postal_pattern',
+                    'message' => 'Detected country: United Kingdom.',
+                ];
+            }
+
+            if (preg_match('/^[ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z]\s*\d[ABCEGHJ-NPRSTV-Z]\d$/i', $trimmedCode) === 1) {
+                return [
+                    'valid' => true,
+                    'pincode' => strtoupper($trimmedCode),
+                    'city' => null,
+                    'district' => null,
+                    'post_office' => null,
+                    'state' => null,
+                    'country' => 'Canada',
+                    'country_code' => 'CA',
+                    'confident' => true,
+                    'source' => 'postal_pattern',
+                    'message' => 'Detected country: Canada.',
+                ];
+            }
+
+            if (preg_match('/^\d{3}-\d{4}$/', $trimmedCode) === 1) {
+                return [
+                    'valid' => true,
+                    'pincode' => $trimmedCode,
+                    'city' => null,
+                    'district' => null,
+                    'post_office' => null,
+                    'state' => null,
+                    'country' => 'Japan',
+                    'country_code' => 'JP',
+                    'confident' => true,
+                    'source' => 'postal_pattern',
+                    'message' => 'Detected country: Japan.',
+                ];
+            }
+
+            if (preg_match('/^\d{5}-\d{3}$/', $trimmedCode) === 1) {
+                return [
+                    'valid' => true,
+                    'pincode' => $trimmedCode,
+                    'city' => null,
+                    'district' => null,
+                    'post_office' => null,
+                    'state' => null,
+                    'country' => 'Brazil',
+                    'country_code' => 'BR',
+                    'confident' => true,
+                    'source' => 'postal_pattern',
+                    'message' => 'Detected country: Brazil.',
+                ];
+            }
+
+            // Check Indian 6-digit PIN code against local dataset / India Post
+            if ($this->isValidFormat($trimmedCode)) {
+                $indianLookup = $this->lookup($trimmedCode);
+                if ($indianLookup['valid']) {
+                    return array_merge($indianLookup, [
+                        'country' => 'India',
+                        'country_code' => 'IN',
+                        'confident' => true,
+                    ]);
+                }
+            }
+
+            // Ambiguous postal code (e.g. 5-digit or 4-digit shared by multiple countries) -> do not assume
+            return [
+                'valid' => false,
+                'pincode' => $trimmedCode,
+                'city' => null,
+                'district' => null,
+                'post_office' => null,
+                'state' => null,
+                'country' => null,
+                'country_code' => null,
+                'confident' => false,
+                'source' => null,
+                'message' => 'Could not reliably identify your country from the postal code alone. Please select and verify your country in the address.',
+            ];
+        }
+
+        // Country is explicitly selected (international)
+        $code = Countries::findCodeByName($country);
+        if ($code === null) {
+            return [
+                'valid' => false,
+                'pincode' => $trimmedCode,
+                'city' => null,
+                'district' => null,
+                'post_office' => null,
+                'state' => null,
+                'country' => null,
+                'country_code' => null,
+                'confident' => false,
+                'source' => null,
+                'message' => 'Please verify your delivery country.',
+            ];
+        }
+
+        if ($trimmedCode === '' || preg_match('/^[A-Za-z0-9\s\-]{2,14}$/', $trimmedCode) !== 1) {
+            return [
+                'valid' => false,
+                'pincode' => $trimmedCode,
+                'city' => null,
+                'district' => null,
+                'post_office' => null,
+                'state' => null,
+                'country' => Countries::all()[$code] ?? $country,
+                'country_code' => $code,
+                'confident' => true,
+                'source' => null,
+                'message' => 'Please enter a valid postal / ZIP code for your address.',
+            ];
+        }
+
+        return [
+            'valid' => true,
+            'pincode' => $trimmedCode,
+            'city' => null,
+            'district' => null,
+            'post_office' => null,
+            'state' => null,
+            'country' => Countries::all()[$code] ?? $country,
+            'country_code' => $code,
+            'confident' => true,
+            'source' => 'address_country',
+            'message' => 'Address country verified.',
         ];
     }
 

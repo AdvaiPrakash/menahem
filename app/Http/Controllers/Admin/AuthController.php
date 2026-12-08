@@ -108,7 +108,7 @@ class AuthController extends Controller
                 if (strtolower($login) === 'admin') {
                     $query->orWhere('role', UserRole::Admin);
                 }
-            })->whereIn('role', [UserRole::Admin, UserRole::Editor, UserRole::Viewer])->first();
+            })->whereIn('role', UserRole::staffRoles())->first();
 
             if (! $user || ! Hash::check($password, $user->password)) {
                 RateLimiter::hit($throttleKey, self::LOGIN_DECAY_SECONDS);
@@ -248,7 +248,7 @@ class AuthController extends Controller
         }
 
         $user = User::where('id', $pending['user_id'])
-            ->whereIn('role', [UserRole::Admin, UserRole::Editor, UserRole::Viewer])
+            ->whereIn('role', UserRole::staffRoles())
             ->first();
 
         if (! $user) {

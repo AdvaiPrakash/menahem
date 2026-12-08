@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Models\Purchase;
+use App\Models\RazorpayTransaction;
 use App\Services\OrderEmailService;
+use App\Services\RazorpayAccountingService;
 use App\Services\StockService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -602,5 +604,76 @@ class AccountsController extends Controller
             'upi_total' => round($upiTotal, 2),
             'other_total' => round($otherTotal, 2),
         ];
+    }
+
+    /**
+     * Razorpay Payment Gateway Charges & Settlement Reconciliation Expense Ledger.
+     */
+    public function razorpayCharges(Request $request): View
+    {
+        $query = RazorpayTransaction::query()->with('order')->orderBy('payment_date', 'desc')->orderBy('id', 'desc');
+
+        if ($fromDate = $request->input('from_date')) {
+            $query->whereDate('payment_date', '>=', $fromDate);
+        }
+        if ($toDate = $request->input('to_date')) {
+            $query->whereDate('payment_date', '<=', $toDate);
+        }
+        if ($status = $request->input('reconciliation_status')) {
+            $query->where('reconciliation_status', $status);
+        }
+        if ($search = trim((string) $request->input('search', ''))) {
+            $query->where(function (Builder $q) use ($search): void {
+                $q->where('razorpay_payment_id', 'like', "%{$search}%")
+                    ->orWhere('settlement_id', 'like', "%{$search}%")
+                    ->orWhereHas('order', static fn ($oq) => $oq->where('order_number', 'like', "%{$search}%"));
+            });
+        }
+
+        $allMatching = (clone $query)->get();
+        $summary = [
+            'total_customer_payments' => round((float) $allMatching->sum('order_amount'), 2),
+            'total_gateway_deductions' => round((float) $allMatching->where('reconciliation_status', 'reconciled')->sum('total_deduction'), 2),
+            'total_net_settlement' => round((float) $allMatching->sum('net_settlement_amount'), 2),
+            'pending_count' => $allMatching->where('reconciliation_status', 'pending')->count(),
+            'reconciled_count' => $allMatching->where('reconciliation_status', 'reconciled')->count(),
+        ];
+
+        $transactions = $query->paginate(20)->withQueryString();
+
+        return view('admin.accounts.razorpay-charges', [
+            'transactions' => $transactions,
+            'summary' => $summary,
+            'filters' => [
+                'from_date' => $fromDate,
+                'to_date' => $toDate,
+                'reconciliation_status' => $status,
+                'search' => $search,
+            ],
+        ]);
+    }
+
+    /**
+     * Reconcile or update actual Razorpay gateway fee & settlement details for a transaction.
+     */
+    public function reconcileRazorpayCharge(Request $request, RazorpayTransaction $transaction, RazorpayAccountingService $accountingService): RedirectResponse
+    {
+        $validated = $request->validate([
+            'gateway_fee' => ['required', 'numeric', 'min:0'],
+            'gateway_tax' => ['nullable', 'numeric', 'min:0'],
+            'settlement_adjustment' => ['nullable', 'numeric'],
+            'settlement_id' => ['nullable', 'string', 'max:100'],
+            'razorpay_payment_id' => ['nullable', 'string', 'max:100'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        if (! $transaction->order) {
+            return back()->withErrors(['gateway_fee' => 'Associated order not found for this transaction.']);
+        }
+
+        $accountingService->reconcileTransaction($transaction->order, $validated);
+
+        return redirect()->route('admin.accounts.razorpay-charges')
+            ->with('success', "Razorpay charge reconciled for Order #{$transaction->order->order_number}.");
     }
 }

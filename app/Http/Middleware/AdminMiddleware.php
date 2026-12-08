@@ -30,7 +30,7 @@ class AdminMiddleware
         }
 
         // Customer accounts cannot access the admin panel
-        if ($user->isCustomer() || ! in_array($user->role?->value ?? (string) $user->role, ['admin', 'editor', 'viewer'], true)) {
+        if ($user->isCustomer() || ! $user->isStaff()) {
             abort(403, 'Unauthorized. Staff privileges required.');
         }
 
@@ -43,10 +43,43 @@ class AdminMiddleware
             abort(403, 'Unauthorized. Editor or Administrator privileges required.');
         }
 
-        // For non-safe HTTP methods (POST, PUT, PATCH, DELETE), require edit permissions
+        // Scoped RBAC for Accounts & Sales staff roles
+        if ($user->isAccounts()) {
+            $accountsAllowed = $request->routeIs(
+                'admin.dashboard',
+                'admin.logout',
+                'admin.notifications.*',
+                'admin.accounts.*',
+                'admin.purchases.*',
+                'admin.billing.*',
+                'admin.orders.invoice',
+                'admin.analytics.*'
+            );
+            if (! $accountsAllowed) {
+                abort(403, 'Unauthorized. Your Accounts role does not have access to this section.');
+            }
+        } elseif ($user->isSales()) {
+            $salesAllowed = $request->routeIs(
+                'admin.dashboard',
+                'admin.logout',
+                'admin.notifications.*',
+                'admin.orders.*',
+                'admin.billing.*',
+                'admin.leads.*',
+                'admin.inquiries.*',
+                'admin.analytics.*',
+                'admin.coupons.index',
+                'admin.influencers.index'
+            );
+            if (! $salesAllowed) {
+                abort(403, 'Unauthorized. Your Sales role does not have access to this section.');
+            }
+        }
+
+        // For non-safe HTTP methods (POST, PUT, PATCH, DELETE), require edit permissions (or scoped role permissions)
         if (in_array($request->method(), ['POST', 'PUT', 'PATCH', 'DELETE'], true)) {
-            // Logout and personal notification read-state updates are allowed for all authenticated staff
-            if (! $request->routeIs('admin.logout', 'admin.notifications.read', 'admin.notifications.read-all') && ! $user->canEditContent()) {
+            $isViewerReadOnly = ! $user->canEditContent() && ! $user->isAccounts() && ! $user->isSales();
+            if (! $request->routeIs('admin.logout', 'admin.notifications.read', 'admin.notifications.read-all') && $isViewerReadOnly) {
                 abort(403, 'Viewers have read-only access. You cannot modify records.');
             }
         }

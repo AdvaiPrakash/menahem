@@ -4,7 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Models\Order;
 use App\Services\CustomerLeadService;
+use App\Services\InfluencerCommissionService;
 use App\Services\InvoiceService;
+use App\Services\RazorpayAccountingService;
 use App\Services\RazorpayService;
 use App\Services\StockService;
 use Carbon\Carbon;
@@ -66,7 +68,7 @@ class RazorpayWebhookController extends Controller
                         return response()->json(['status' => 'amount_mismatch'], 400);
                     }
 
-                    DB::transaction(function () use ($order, $razorpayPaymentId) {
+                    DB::transaction(function () use ($order, $razorpayPaymentId, $paymentEntity) {
                         $lockedOrder = Order::where('id', $order->id)->lockForUpdate()->first();
                         if (! $lockedOrder || $lockedOrder->isPaid()) {
                             return;
@@ -86,6 +88,8 @@ class RazorpayWebhookController extends Controller
                         $this->stockService->deductStockForOrder($lockedOrder);
                         $this->invoiceService->generateForOrder($lockedOrder);
                         $this->leadService->recordLeadFromOrder($lockedOrder);
+                        app(InfluencerCommissionService::class)->syncOrderStatus($lockedOrder);
+                        app(RazorpayAccountingService::class)->reconcileFromRazorpayPaymentEntity($lockedOrder, $paymentEntity);
                     });
                 }
             }

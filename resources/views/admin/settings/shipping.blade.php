@@ -11,6 +11,7 @@
         originState: '{{ old('shipping_origin_state', $settings['origin_state'] ?? 'Maharashtra') }}',
         freeKm: {{ (float) old('shipping_free_distance_km', $settings['free_distance_km'] ?? 5) }},
         ratePerKm: {{ (float) old('shipping_charge_per_km', $settings['charge_per_km'] ?? 10) }},
+        kmEnabled: {{ old('shipping_km_enabled', ($settings['km_enabled'] ?? true) ? '1' : '0') === '1' ? 'true' : 'false' }},
         pinLoading: false,
         pinMessage: '',
         pinError: '',
@@ -131,13 +132,24 @@
 
         <!-- 2. Distance & Per-KM Rate Configuration -->
         <div class="bg-white rounded-none border border-neutral-200 p-6 sm:p-7">
-            <div class="pb-4 mb-6 border-b border-neutral-200">
-                <h3 class="text-xs font-bold uppercase tracking-wider text-neutral-900">
-                    Distance Limits &amp; Shipping Rates
-                </h3>
-                <p class="text-[11px] text-neutral-500 mt-0.5">
-                    Configure the free delivery radius and per-kilometer fee charged beyond that distance.
-                </p>
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 mb-6 border-b border-neutral-200">
+                <div>
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-neutral-900">
+                        Distance Limits &amp; Shipping Rates (Domestic)
+                    </h3>
+                    <p class="text-[11px] text-neutral-500 mt-0.5">
+                        Configure the free delivery radius and per-kilometer fee charged beyond that distance.
+                    </p>
+                </div>
+                <label class="inline-flex items-center gap-2.5 px-3 py-2 border border-neutral-300 bg-neutral-50 cursor-pointer shrink-0">
+                    <input type="checkbox"
+                           name="shipping_km_enabled"
+                           value="1"
+                           x-model="kmEnabled"
+                           class="rounded-none text-neutral-900 focus:ring-neutral-900 border-neutral-300">
+                    <span class="text-xs font-bold uppercase tracking-wider text-neutral-900"
+                          x-text="kmEnabled ? 'KM Charge Enabled' : 'KM Charge Disabled'"></span>
+                </label>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
@@ -195,5 +207,145 @@
             </button>
         </div>
     </form>
+
+    <!-- 3. International Country-Wise Shipping Rates -->
+    <div class="bg-white rounded-none border border-neutral-200 p-6 sm:p-7 space-y-6"
+         x-data="{
+            countries: @js(collect($availableCountries ?? [])->map(fn ($name, $code) => ['code' => $code, 'name' => $name])->values()->all()),
+            search: '',
+            dropdownOpen: false,
+            selectedCode: '',
+            selectedName: '',
+            get filteredCountries() {
+                const q = this.search.trim().toLowerCase();
+                if (!q) return this.countries.slice(0, 60);
+                return this.countries.filter(c => c.name.toLowerCase().includes(q) || c.code.toLowerCase().includes(q));
+            },
+            pickCountry(c) {
+                this.selectedCode = c.code;
+                this.selectedName = c.name;
+                this.search = c.name + ' (' + c.code + ')';
+                this.dropdownOpen = false;
+            }
+         }">
+        <div class="pb-4 border-b border-neutral-200">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-neutral-900">
+                International Country-Wise Shipping Rates
+            </h3>
+            <p class="text-[11px] text-neutral-500 mt-0.5">
+                Configure flat shipping rates per destination country. Customers outside India can only place orders for countries listed as active below.
+            </p>
+        </div>
+
+        <form action="{{ route('admin.settings.shipping.international.store') }}" method="POST"
+              class="grid grid-cols-1 sm:grid-cols-12 gap-4 items-end">
+            @csrf
+            <div class="sm:col-span-6 relative">
+                <label class="block text-[11px] font-bold text-neutral-700 uppercase tracking-wider mb-1.5">
+                    Search &amp; Select Country <span class="text-rose-600">*</span>
+                </label>
+                <input type="hidden" name="country_code" :value="selectedCode" required>
+                <input type="text"
+                       x-model="search"
+                       @focus="dropdownOpen = true"
+                       @input="dropdownOpen = true; selectedCode = ''"
+                       @click.away="dropdownOpen = false"
+                       placeholder="Type country name (e.g. United Arab Emirates, UK)..."
+                       autocomplete="off"
+                       class="w-full px-3 py-2 rounded-none border border-neutral-300 text-xs bg-white focus:outline-none focus:border-neutral-900">
+                <div x-show="dropdownOpen" x-cloak
+                     class="absolute z-30 left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-white border border-neutral-300 shadow-lg">
+                    <template x-for="c in filteredCountries" :key="c.code">
+                        <button type="button"
+                                @click="pickCountry(c)"
+                                class="w-full text-left px-3 py-2 text-xs hover:bg-neutral-100 flex items-center justify-between border-b border-neutral-100 cursor-pointer">
+                            <span x-text="c.name" class="font-medium text-neutral-800"></span>
+                            <span x-text="c.code" class="font-mono text-[10px] text-neutral-500"></span>
+                        </button>
+                    </template>
+                    <div x-show="filteredCountries.length === 0" class="px-3 py-2 text-xs text-neutral-400">
+                        No matching unconfigured countries found.
+                    </div>
+                </div>
+            </div>
+
+            <div class="sm:col-span-3">
+                <label class="block text-[11px] font-bold text-neutral-700 uppercase tracking-wider mb-1.5">
+                    Shipping Rate (₹) <span class="text-rose-600">*</span>
+                </label>
+                <input type="number" name="shipping_rate" step="0.01" min="0" required placeholder="800"
+                       class="w-full px-3 py-2 rounded-none border border-neutral-300 text-xs font-bold bg-white focus:outline-none focus:border-neutral-900">
+            </div>
+
+            <div class="sm:col-span-3">
+                <button type="submit"
+                        :disabled="!selectedCode"
+                        class="w-full px-4 py-2 rounded-none bg-neutral-900 hover:bg-black text-white text-xs font-bold uppercase tracking-wider disabled:opacity-40 cursor-pointer">
+                    + Add Country Rate
+                </button>
+            </div>
+        </form>
+
+        <div class="overflow-x-auto border border-neutral-200">
+            <table class="w-full text-left text-xs">
+                <thead class="bg-neutral-50 border-b border-neutral-200 text-[10px] font-bold uppercase tracking-wider text-neutral-600">
+                    <tr>
+                        <th class="px-4 py-3">Country</th>
+                        <th class="px-4 py-3">Code</th>
+                        <th class="px-4 py-3">Shipping Rate (₹)</th>
+                        <th class="px-4 py-3">Status</th>
+                        <th class="px-4 py-3 text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-neutral-200">
+                    @forelse($internationalRates ?? [] as $rate)
+                        <tr>
+                            <td class="px-4 py-3 font-semibold text-neutral-900">{{ $rate->country_name }}</td>
+                            <td class="px-4 py-3 font-mono text-neutral-500">{{ $rate->country_code }}</td>
+                            <td class="px-4 py-3">
+                                <form action="{{ route('admin.settings.shipping.international.update', $rate) }}" method="POST"
+                                      class="flex items-center gap-2">
+                                    @csrf
+                                    @method('PUT')
+                                    <input type="number" name="shipping_rate" value="{{ $rate->shipping_rate }}" step="0.01" min="0"
+                                           class="w-28 px-2 py-1 border border-neutral-300 text-xs font-bold bg-white">
+                                    <label class="inline-flex items-center gap-1 text-[11px] text-neutral-700">
+                                        <input type="checkbox" name="is_active" value="1" {{ $rate->is_active ? 'checked' : '' }}>
+                                        <span>Active</span>
+                                    </label>
+                                    <button type="submit"
+                                            class="px-2.5 py-1 bg-neutral-900 text-white text-[10px] font-bold uppercase tracking-wider cursor-pointer">
+                                        Save
+                                    </button>
+                                </form>
+                            </td>
+                            <td class="px-4 py-3">
+                                <span class="px-2 py-0.5 text-[10px] font-bold uppercase border {{ $rate->is_active ? 'bg-emerald-50 text-emerald-800 border-emerald-300' : 'bg-neutral-100 text-neutral-600 border-neutral-300' }}">
+                                    {{ $rate->is_active ? 'Active' : 'Disabled' }}
+                                </span>
+                            </td>
+                            <td class="px-4 py-3 text-right">
+                                <form action="{{ route('admin.settings.shipping.international.destroy', $rate) }}" method="POST"
+                                      onsubmit="return confirm('Remove shipping rate for {{ $rate->country_name }}?');">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit"
+                                            class="px-2.5 py-1 border border-rose-200 bg-rose-50 text-rose-700 text-[10px] font-bold uppercase tracking-wider cursor-pointer">
+                                        Delete
+                                    </button>
+                                </form>
+                            </td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="5" class="px-4 py-6 text-center text-neutral-400">
+                                No international country shipping rates configured yet.
+                            </td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+    </div>
 </div>
 @endsection

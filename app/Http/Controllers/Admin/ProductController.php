@@ -10,6 +10,9 @@ use App\Services\StockService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -43,7 +46,10 @@ class ProductController extends Controller
         }
 
         if ($cat = $request->input('category')) {
-            $query->where('category_slug', $cat);
+            $query->where(function ($q) use ($cat) {
+                $q->where('category_slug', $cat)
+                    ->orWhereJsonContains('category_slugs', $cat);
+            });
         }
 
         if ($stock = $request->input('stock')) {
@@ -82,11 +88,13 @@ class ProductController extends Controller
     {
         abort_unless(auth()->user()?->canEditContent(), 403);
 
-        $categories = Category::orderBy('name')->get();
+        $categories = Category::orderBy('sort_order')->orderBy('name')->get();
 
         return view('admin.products.form', [
             'product' => new Product,
             'categories' => $categories,
+            'categoriesData' => $this->formatCategoriesForPicker($categories),
+            'selectedCategoryChain' => $this->resolveCategoryChain(old('category_id'), $categories),
             'isEdit' => false,
         ]);
     }
@@ -98,13 +106,14 @@ class ProductController extends Controller
     {
         abort_unless(auth()->user()?->canEditContent(), 403);
 
-        $validated = $request->validate([
+        $rules = [
             'name' => ['required', 'string', 'max:255'],
-            'sku' => ['nullable', 'string', 'max:100'],
-            'barcode' => ['nullable', 'string', 'max:64', 'unique:products,barcode'],
+            'sku' => ['nullable', 'string', 'max:100', Rule::unique('products', 'sku')],
             'hsn_code' => ['nullable', 'string', 'max:20'],
             'gst_rate' => ['nullable', 'numeric', 'min:0', 'max:28'],
             'category_id' => ['nullable', 'exists:categories,id'],
+            'category_levels' => ['nullable', 'array'],
+            'category_levels.*' => ['nullable', 'integer', 'exists:categories,id'],
             'material' => ['nullable', 'string', 'max:255'],
             'price' => ['nullable', 'string', 'max:50'],
             'numeric_price' => ['nullable', 'integer', 'min:0'],
@@ -118,7 +127,7 @@ class ProductController extends Controller
             'desc' => ['nullable', 'string'],
             'image' => ['nullable', 'string', 'max:500'],
             'image_file' => ['nullable', 'image', 'mimes:jpeg,jpg,png,webp,gif', 'max:5120'],
-            'gallery_files' => ['nullable', 'array'],
+            'gallery_files' => ['nullable', 'array', 'max:5'],
             'gallery_files.*' => ['image', 'mimes:jpeg,jpg,png,webp,gif', 'max:5120'],
             'highlights' => ['nullable', 'array'],
             'highlights.*' => ['nullable', 'string', 'max:255'],
@@ -132,11 +141,27 @@ class ProductController extends Controller
             'is_featured' => ['boolean'],
             'is_bestseller' => ['boolean'],
             'sort_order' => ['nullable', 'integer'],
-        ]);
+        ];
 
-        $category = null;
-        if (! empty($validated['category_id'])) {
-            $category = Category::find($validated['category_id']);
+        if (Schema::hasColumn('products', 'barcode')) {
+            $rules['barcode'] = ['nullable', 'string', 'max:64', Rule::unique('products', 'barcode')];
+        } else {
+            $rules['barcode'] = ['nullable', 'string', 'max:64'];
+        }
+
+        $validated = $request->validate($rules);
+
+        $category = $this->resolveValidatedCategory($validated);
+
+        // Enforce maximum 5 images per product before storing files
+        $incomingGalleryFiles = $request->file('gallery_files', []);
+        $plannedImageCount = (int) ($request->hasFile('image_file') || ! empty(trim((string) ($validated['image'] ?? ''))))
+            + (is_array($incomingGalleryFiles) ? count($incomingGalleryFiles) : 0);
+
+        if ($plannedImageCount > 5) {
+            return back()->withInput()->withErrors([
+                'gallery_files' => 'A maximum of 5 images are allowed per product.',
+            ]);
         }
 
         // Handle primary & gallery image uploads (keep null if none provided so incomplete status is accurate)
@@ -149,7 +174,7 @@ class ProductController extends Controller
         if ($request->hasFile('gallery_files')) {
             foreach ($request->file('gallery_files') as $file) {
                 $uploaded = $this->storeUploadedImage($file, $validated['name']);
-                if (! in_array($uploaded, $gallery, true)) {
+                if (! in_array($uploaded, $gallery, true) && count($gallery) < 5) {
                     $gallery[] = $uploaded;
                 }
             }
@@ -168,10 +193,17 @@ class ProductController extends Controller
             ? $validated['original_price']
             : ($costPrice !== null ? '₹'.number_format((float) $costPrice, 0) : null);
 
+        $baseSlug = Str::slug($validated['name']) ?: 'product';
+        $slug = Product::where('slug', $baseSlug)->exists()
+            ? $baseSlug.'-'.strtolower(Str::random(4))
+            : $baseSlug;
+
+        $categorySlugs = $this->buildCategorySlugs($category);
+
         $productData = [
             'category_id' => $category?->id,
             'name' => $validated['name'],
-            'slug' => Str::slug($validated['name']).'-'.strtolower(Str::random(4)),
+            'slug' => $slug,
             'sku' => ! empty($validated['sku']) ? trim((string) $validated['sku']) : ('MNH-'.strtoupper(Str::random(6))),
             'hsn_code' => $validated['hsn_code'] ?? '6304',
             'gst_rate' => $validated['gst_rate'] ?? 5.00,
@@ -180,7 +212,7 @@ class ProductController extends Controller
             'low_stock_threshold' => $validated['low_stock_threshold'] ?? 10,
             'category' => $category?->name ?? 'Uncategorized',
             'category_slug' => $category?->slug ?? 'uncategorized',
-            'category_slugs' => $category ? array_values(array_filter([$category->slug, $category->parent_slug])) : [],
+            'category_slugs' => $categorySlugs,
             'material' => $validated['material'] ?? null,
             'price' => $price,
             'numeric_price' => $numericPrice,
@@ -211,19 +243,21 @@ class ProductController extends Controller
             $productData['is_active'] = $request->boolean('is_active', true);
         }
 
-        $product = Product::create($productData);
+        DB::transaction(function () use ($productData, $stockQty): void {
+            $product = Product::create($productData);
 
-        if ($stockQty > 0) {
-            StockMovement::create([
-                'product_id' => $product->id,
-                'movement_type' => 'initial',
-                'previous_quantity' => 0,
-                'quantity_changed' => $stockQty,
-                'updated_quantity' => $stockQty,
-                'user_id' => auth()->id(),
-                'reason' => 'Product initial inventory',
-            ]);
-        }
+            if ($stockQty > 0) {
+                StockMovement::create([
+                    'product_id' => $product->id,
+                    'movement_type' => 'initial',
+                    'previous_quantity' => 0,
+                    'quantity_changed' => $stockQty,
+                    'updated_quantity' => $stockQty,
+                    'user_id' => auth()->id(),
+                    'reason' => 'Product initial inventory',
+                ]);
+            }
+        });
 
         return redirect()->route('admin.products.index')
             ->with('success', "Product '{$validated['name']}' created successfully.");
@@ -236,11 +270,13 @@ class ProductController extends Controller
     {
         abort_unless(auth()->user()?->canEditContent(), 403);
 
-        $categories = Category::orderBy('name')->get();
+        $categories = Category::orderBy('sort_order')->orderBy('name')->get();
 
         return view('admin.products.form', [
             'product' => $product,
             'categories' => $categories,
+            'categoriesData' => $this->formatCategoriesForPicker($categories),
+            'selectedCategoryChain' => $this->resolveCategoryChain(old('category_id', $product->category_id), $categories),
             'isEdit' => true,
         ]);
     }
@@ -252,13 +288,14 @@ class ProductController extends Controller
     {
         abort_unless(auth()->user()?->canEditContent(), 403);
 
-        $validated = $request->validate([
+        $rules = [
             'name' => ['required', 'string', 'max:255'],
-            'sku' => ['nullable', 'string', 'max:100'],
-            'barcode' => ['nullable', 'string', 'max:64', Rule::unique('products', 'barcode')->ignore($product->id)],
+            'sku' => ['nullable', 'string', 'max:100', Rule::unique('products', 'sku')->ignore($product->id)],
             'hsn_code' => ['nullable', 'string', 'max:20'],
             'gst_rate' => ['nullable', 'numeric', 'min:0', 'max:28'],
             'category_id' => ['nullable', 'exists:categories,id'],
+            'category_levels' => ['nullable', 'array'],
+            'category_levels.*' => ['nullable', 'integer', 'exists:categories,id'],
             'material' => ['nullable', 'string', 'max:255'],
             'price' => ['nullable', 'string', 'max:50'],
             'numeric_price' => ['nullable', 'integer', 'min:0'],
@@ -272,7 +309,7 @@ class ProductController extends Controller
             'desc' => ['nullable', 'string'],
             'image' => ['nullable', 'string', 'max:500'],
             'image_file' => ['nullable', 'image', 'mimes:jpeg,jpg,png,webp,gif', 'max:5120'],
-            'gallery_files' => ['nullable', 'array'],
+            'gallery_files' => ['nullable', 'array', 'max:5'],
             'gallery_files.*' => ['image', 'mimes:jpeg,jpg,png,webp,gif', 'max:5120'],
             'replace_gallery_files' => ['nullable', 'array'],
             'replace_gallery_files.*' => ['nullable', 'image', 'mimes:jpeg,jpg,png,webp,gif', 'max:5120'],
@@ -292,11 +329,26 @@ class ProductController extends Controller
             'is_featured' => ['boolean'],
             'is_bestseller' => ['boolean'],
             'sort_order' => ['nullable', 'integer'],
-        ]);
+        ];
 
-        $category = null;
-        if (! empty($validated['category_id'])) {
-            $category = Category::find($validated['category_id']);
+        if (Schema::hasColumn('products', 'barcode')) {
+            $rules['barcode'] = ['nullable', 'string', 'max:64', Rule::unique('products', 'barcode')->ignore($product->id)];
+        } else {
+            $rules['barcode'] = ['nullable', 'string', 'max:64'];
+        }
+
+        $validated = $request->validate($rules);
+
+        $category = $this->resolveValidatedCategory($validated);
+
+        // Enforce maximum 5 images per product before moving uploaded files
+        $existingKeptCount = count(array_diff($product->allImages(), $validated['remove_gallery'] ?? []));
+        $newGalleryCount = is_array($request->file('gallery_files')) ? count($request->file('gallery_files')) : 0;
+        $newPrimaryCount = $request->hasFile('image_file') ? 1 : 0;
+        if (($existingKeptCount + $newPrimaryCount + $newGalleryCount) > 5) {
+            return back()->withInput()->withErrors([
+                'gallery_files' => 'A maximum of 5 images are allowed per product. Remove an existing image before adding more.',
+            ]);
         }
 
         // Rebuild ordered gallery preserving existing images unless removed/replaced
@@ -385,7 +437,7 @@ class ProductController extends Controller
             'low_stock_threshold' => $validated['low_stock_threshold'] ?? ($product->low_stock_threshold ?: 10),
             'category' => $category?->name ?? $product->category,
             'category_slug' => $category?->slug ?? $product->category_slug,
-            'category_slugs' => $category ? array_unique(array_filter([$category->slug, $category->parent_slug])) : $product->category_slugs,
+            'category_slugs' => $category ? $this->buildCategorySlugs($category) : $product->category_slugs,
             'material' => $validated['material'] ?? null,
             'price' => $price,
             'numeric_price' => $numericPrice,
@@ -506,11 +558,115 @@ class ProductController extends Controller
      */
     protected function storeUploadedImage(UploadedFile $file, string $productName): string
     {
+        if (! $file->isValid()) {
+            abort(422, 'Uploaded image file is invalid or failed to upload.');
+        }
+
+        $uploadDir = public_path('images/uploads');
+        File::ensureDirectoryExists($uploadDir);
+
         $ext = strtolower($file->getClientOriginalExtension() ?: 'webp');
         $filename = time().'_'.Str::random(6).'_'.Str::slug($productName).'.'.$ext;
-        $file->move(public_path('images/uploads'), $filename);
+        $file->move($uploadDir, $filename);
 
         return '/images/uploads/'.$filename;
+    }
+
+    /**
+     * Format categories for the dynamic multi-level hierarchy picker.
+     *
+     * @param  Collection<int, Category>  $categories
+     * @return array<int, array{id: int, name: string, slug: string, parent_id: int|null, path: string|null}>
+     */
+    protected function formatCategoriesForPicker($categories): array
+    {
+        return $categories->map(static fn (Category $cat): array => [
+            'id' => (int) $cat->id,
+            'name' => (string) $cat->name,
+            'slug' => (string) $cat->slug,
+            'parent_id' => $cat->parent_id !== null ? (int) $cat->parent_id : null,
+            'path' => $cat->path,
+        ])->values()->all();
+    }
+
+    /**
+     * Resolve the ordered ancestor-to-leaf category ID chain for pre-selecting dropdowns.
+     *
+     * @param  Collection<int, Category>  $categories
+     * @return array<int, int>
+     */
+    protected function resolveCategoryChain(mixed $categoryId, $categories): array
+    {
+        if (empty($categoryId)) {
+            return [];
+        }
+
+        $byId = $categories->keyBy('id');
+        $chain = [];
+        $current = $byId->get((int) $categoryId);
+        $visited = [];
+
+        while ($current && ! isset($visited[$current->id])) {
+            $visited[$current->id] = true;
+            array_unshift($chain, (int) $current->id);
+            $current = $current->parent_id ? $byId->get((int) $current->parent_id) : null;
+        }
+
+        return $chain;
+    }
+
+    /**
+     * Validate parent-child category levels and return the deepest selected Category.
+     *
+     * @param  array<string, mixed>  $validated
+     */
+    protected function resolveValidatedCategory(array $validated): ?Category
+    {
+        $levels = array_values(array_filter(
+            $validated['category_levels'] ?? [],
+            static fn ($id): bool => $id !== null && $id !== ''
+        ));
+
+        if ($levels !== []) {
+            $expectedParentId = null;
+            $lastCategory = null;
+            foreach ($levels as $levelId) {
+                $cat = Category::find((int) $levelId);
+                if (! $cat || (int) ($cat->parent_id ?? 0) !== (int) ($expectedParentId ?? 0)) {
+                    abort(422, 'Invalid category hierarchy selection.');
+                }
+                $expectedParentId = $cat->id;
+                $lastCategory = $cat;
+            }
+
+            return $lastCategory;
+        }
+
+        if (! empty($validated['category_id'])) {
+            return Category::find((int) $validated['category_id']);
+        }
+
+        return null;
+    }
+
+    /**
+     * Collect all ancestor slugs plus the category's own slug for consistent filtering.
+     *
+     * @return array<int, string>
+     */
+    protected function buildCategorySlugs(?Category $category): array
+    {
+        if (! $category) {
+            return [];
+        }
+
+        return $category->ancestors
+            ->pluck('slug')
+            ->push($category->slug)
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
     }
 
     /**

@@ -139,18 +139,11 @@ class TaxCalculationService
             ? max(0.0, round($shippingFeeOverride, 2))
             : ($subtotal >= $shippingThreshold ? 0.0 : $defaultShipping);
 
-        // Gateway fee handling: configurable by admin (absorbed vs customer_charged), excluded from Manual Billing
-        $gatewayFeeMode = Setting::get('gateway_fee_mode', 'absorbed');
-        $gatewayFeePercent = (float) Setting::get('gateway_fee_percent', 0);
+        // Razorpay/payment gateway charges are absorbed as business expenses and never added to customer total
         $gatewayFee = 0.0;
 
-        if ($applyGatewayFee && $gatewayFeeMode === 'customer_charged' && $gatewayFeePercent > 0) {
-            $baseForGateway = $netProductTotal + $shippingFee;
-            $gatewayFee = round(($baseForGateway * $gatewayFeePercent) / 100.0, 2);
-        }
-
         // Product prices already include GST; do NOT add $totalTax again to $netProductTotal
-        $grandTotal = round($netProductTotal + $shippingFee + $gatewayFee, 2);
+        $grandTotal = round($netProductTotal + $shippingFee, 2);
 
         return [
             'subtotal' => $subtotal,

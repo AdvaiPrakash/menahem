@@ -10,13 +10,16 @@ use App\Models\Product;
 use App\Models\Setting;
 use App\Services\CouponService;
 use App\Services\CustomerLeadService;
+use App\Services\InfluencerCommissionService;
 use App\Services\InvoiceService;
 use App\Services\OrderEmailService;
 use App\Services\PincodeService;
+use App\Services\RazorpayAccountingService;
 use App\Services\RazorpayService;
 use App\Services\ShippingCalculationService;
 use App\Services\StockService;
 use App\Services\TaxCalculationService;
+use App\Support\Countries;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -50,22 +53,33 @@ class CheckoutController extends Controller
         $states = TaxCalculationService::STATES;
         $razorpayKeyId = $this->razorpayService->getKeyId();
         $shippingSettings = $this->shippingService->getSettings();
+        $hasActiveCoupons = $this->couponService->hasActiveEligibleCoupons();
 
         return view('checkout.index', [
             'content' => $content,
             'user' => $user,
             'states' => $states,
+            'countries' => Countries::all(),
             'razorpayKeyId' => $razorpayKeyId,
             'shippingSettings' => $shippingSettings,
+            'hasActiveCoupons' => $hasActiveCoupons,
         ]);
     }
 
     /**
-     * Look up Indian PIN code details (city, district, post office, state).
+     * Look up PIN / postal code details and detect country when requested.
      */
     public function lookupPincode(Request $request): JsonResponse
     {
         $pincode = (string) $request->query('pincode', '');
+        $country = $request->query('country');
+
+        if ($country !== null || $request->boolean('detect_country')) {
+            $result = $this->pincodeService->detectCountryByPostalCode($pincode, $country);
+
+            return response()->json($result, ($result['valid'] ?? false) ? 200 : 422);
+        }
+
         $result = $this->pincodeService->lookup($pincode);
 
         return response()->json($result, $result['valid'] ? 200 : 422);
@@ -95,6 +109,7 @@ class CheckoutController extends Controller
         $couponCode = $request->input('coupon_code');
         $customerState = (string) ($request->input('shipping_state') ?: $request->input('state', 'Maharashtra'));
         $shippingPin = trim((string) $request->input('shipping_pin_code', ''));
+        $shippingCountry = trim((string) $request->input('shipping_country', 'India'));
 
         $subtotal = 0.0;
         $itemsWithGst = [];
@@ -141,6 +156,7 @@ class CheckoutController extends Controller
         if ($shippingPin !== '') {
             $shippingResult = $this->shippingService->calculateForAddress([
                 'pincode' => $shippingPin,
+                'country' => $shippingCountry,
                 'address_line1' => $request->input('shipping_address_line1'),
                 'address_line2' => $request->input('shipping_address_line2'),
                 'city' => $request->input('shipping_city'),
@@ -164,6 +180,8 @@ class CheckoutController extends Controller
             'shipping_calculated' => $shippingCalculated,
             'shipping_error' => $shippingError,
             'shipping_message' => $shippingMessage,
+            'shipping_country' => $shippingResult['country'] ?? ($shippingCountry ?: null),
+            'is_international' => (bool) ($shippingResult['is_international'] ?? false),
             'distance_km' => $shippingResult['distance_km'] ?? null,
             'free_distance_km' => $shippingResult['free_distance_km'] ?? null,
             'charge_per_km' => $shippingResult['charge_per_km'] ?? null,
@@ -179,6 +197,9 @@ class CheckoutController extends Controller
      */
     public function createOrder(Request $request): JsonResponse
     {
+        $requestedCountry = trim((string) $request->input('shipping_country', 'India'));
+        $isIndia = $requestedCountry === '' || strcasecmp($requestedCountry, 'India') === 0 || strcasecmp($requestedCountry, 'IN') === 0;
+
         $validated = $request->validate([
             'items' => ['required', 'array', 'min:1'],
             'items.*.id' => ['required'],
@@ -197,7 +218,10 @@ class CheckoutController extends Controller
             'shipping_address_line2' => ['nullable', 'string', 'max:255'],
             'shipping_city' => ['required', 'string', 'max:100'],
             'shipping_state' => ['required', 'string', 'max:100'],
-            'shipping_pin_code' => ['required', 'string', 'regex:/^[1-9]\d{5}$/'],
+            'shipping_country' => ['nullable', 'string', 'max:120'],
+            'shipping_pin_code' => $isIndia
+                ? ['required', 'string', 'regex:/^[1-9]\d{5}$/']
+                : ['required', 'string', 'regex:/^[A-Za-z0-9\s\-]{2,14}$/'],
 
             'billing_same_as_shipping' => ['boolean'],
             'billing_address_line1' => ['nullable', 'string', 'max:255'],
@@ -268,6 +292,7 @@ class CheckoutController extends Controller
         // 4. Server-side Distance & Shipping Calculation (Never trust frontend shipping charges)
         $shippingResult = $this->shippingService->calculateForAddress([
             'pincode' => $validated['shipping_pin_code'],
+            'country' => $validated['shipping_country'] ?? 'India',
             'address_line1' => $validated['shipping_address_line1'],
             'address_line2' => $validated['shipping_address_line2'] ?? null,
             'city' => $validated['shipping_city'],
@@ -301,6 +326,7 @@ class CheckoutController extends Controller
             'address_line2' => $validated['shipping_address_line2'] ?? null,
             'city' => $validated['shipping_city'],
             'state' => $customerState,
+            'country' => $shippingResult['country'] ?? ($validated['shipping_country'] ?? 'India'),
             'pin_code' => $validated['shipping_pin_code'],
             'distance_km' => $shippingResult['distance_km'],
             'distance_source' => $shippingResult['distance_source'],
@@ -617,6 +643,9 @@ class CheckoutController extends Controller
             if ($lockedOrder->coupon) {
                 $this->couponService->incrementUsage($lockedOrder->coupon);
             }
+
+            app(InfluencerCommissionService::class)->syncOrderStatus($lockedOrder);
+            app(RazorpayAccountingService::class)->recordPendingFromOrder($lockedOrder);
 
             // Deduct stock safely with locking
             $this->stockService->deductStockForOrder($lockedOrder);

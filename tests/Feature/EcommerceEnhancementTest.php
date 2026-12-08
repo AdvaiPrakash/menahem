@@ -349,8 +349,7 @@ class EcommerceEnhancementTest extends TestCase
     public function test_admin_manual_stock_adjustment(): void
     {
         $response = $this->actingAs($this->admin)->post(route('admin.stock.adjust', $this->product), [
-            'movement_type' => 'restock',
-            'quantity' => 10,
+            'stock_quantity' => 30,
             'reason' => 'Received fresh shipment',
         ]);
 
@@ -359,7 +358,7 @@ class EcommerceEnhancementTest extends TestCase
         $this->assertEquals(30, $this->product->stock_quantity);
         $this->assertDatabaseHas('stock_movements', [
             'product_id' => $this->product->id,
-            'movement_type' => 'restock',
+            'movement_type' => 'manual_adjustment',
             'quantity_changed' => 10,
             'updated_quantity' => 30,
         ]);
@@ -442,6 +441,13 @@ class EcommerceEnhancementTest extends TestCase
 
     public function test_checkout_page_renders_with_active_products(): void
     {
+        Coupon::create([
+            'code' => 'CHECKOUT10',
+            'discount_type' => 'percentage',
+            'discount_value' => 10,
+            'is_active' => true,
+        ]);
+
         $response = $this->get(route('checkout.index'));
         $response->assertStatus(200);
         $response->assertSee('Checkout');

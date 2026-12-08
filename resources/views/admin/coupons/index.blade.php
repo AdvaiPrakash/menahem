@@ -4,13 +4,19 @@
 @section('header_title', 'Offer & Coupon Management')
 
 @section('header_actions')
-    @if(auth()->user()->canEditContent())
-    <a href="{{ route('admin.coupons.create') }}" 
-       class="inline-flex items-center gap-2 px-3.5 py-2 rounded-none bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-bold uppercase tracking-wider transition-all border border-neutral-900">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-        <span>Create Offer Code</span>
-    </a>
-    @endif
+    <div class="flex flex-wrap items-center gap-2">
+        <a href="{{ route('admin.influencers.index') }}"
+           class="inline-flex items-center gap-2 px-3.5 py-2 rounded-none bg-white hover:bg-neutral-100 text-neutral-900 text-xs font-bold uppercase tracking-wider transition-all border border-neutral-300">
+            <span>Influencer Tracking &amp; Commissions</span>
+        </a>
+        @if(auth()->user()->canEditContent())
+        <a href="{{ route('admin.coupons.create') }}" 
+           class="inline-flex items-center gap-2 px-3.5 py-2 rounded-none bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-bold uppercase tracking-wider transition-all border border-neutral-900">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+            <span>Create Offer Code</span>
+        </a>
+        @endif
+    </div>
 @endsection
 
 @section('content')
