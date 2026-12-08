@@ -9,12 +9,9 @@ use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\Setting;
 use App\Services\CouponService;
-use App\Services\CustomerLeadService;
-use App\Services\InfluencerCommissionService;
-use App\Services\InvoiceService;
 use App\Services\OrderEmailService;
+use App\Services\OrderPaymentCompletionService;
 use App\Services\PincodeService;
-use App\Services\RazorpayAccountingService;
 use App\Services\RazorpayService;
 use App\Services\ShippingCalculationService;
 use App\Services\StockService;
@@ -36,11 +33,10 @@ class CheckoutController extends Controller
         protected TaxCalculationService $taxService,
         protected RazorpayService $razorpayService,
         protected StockService $stockService,
-        protected InvoiceService $invoiceService,
-        protected CustomerLeadService $leadService,
         protected PincodeService $pincodeService,
         protected ShippingCalculationService $shippingService,
-        protected OrderEmailService $orderEmailService
+        protected OrderEmailService $orderEmailService,
+        protected OrderPaymentCompletionService $paymentCompletionService
     ) {}
 
     /**
@@ -393,14 +389,14 @@ class CheckoutController extends Controller
             $existingOrderId = Cache::get($dedupeCacheKey);
             if ($existingOrderId) {
                 $existingOrder = Order::find($existingOrderId);
-                if ($existingOrder && $existingOrder->payment_status === 'pending' && $existingOrder->order_status === 'placed') {
+                if ($existingOrder && in_array($existingOrder->payment_status, ['pending', 'failed'], true) && $existingOrder->order_status === 'placed') {
                     return $existingOrder;
                 }
             }
 
             $recentDuplicate = Order::query()
                 ->where('customer_email', $normalizedEmail)
-                ->where('payment_status', 'pending')
+                ->whereIn('payment_status', ['pending', 'failed'])
                 ->where('order_status', 'placed')
                 ->where('grand_total', $calc['grand_total'])
                 ->where('created_at', '>=', Carbon::now()->subMinutes(10))
@@ -610,10 +606,7 @@ class CheckoutController extends Controller
         );
 
         if (! $validSignature) {
-            $order->update([
-                'payment_status' => 'failed',
-                'notes' => 'Signature verification failed',
-            ]);
+            $this->paymentCompletionService->markFailed($order, 'Signature verification failed');
 
             return response()->json([
                 'success' => false,
@@ -621,41 +614,17 @@ class CheckoutController extends Controller
             ], 400);
         }
 
-        // Mark paid and process order within transaction with row lock to prevent duplicate processing
-        DB::transaction(function () use ($order, $validated, $isSimulated) {
-            $lockedOrder = Order::where('id', $order->id)->lockForUpdate()->firstOrFail();
+        $paymentEntity = ! $isSimulated
+            ? ($this->razorpayService->fetchPayment($validated['razorpay_payment_id']) ?? [])
+            : [];
 
-            if ($lockedOrder->isPaid()) {
-                return;
-            }
-
-            $lockedOrder->update([
-                'payment_status' => 'paid',
-                'order_status' => 'confirmed',
-                'is_simulated_payment' => $isSimulated,
-                'payment_method' => $isSimulated ? 'Simulated Test Payment' : 'Razorpay',
-                'razorpay_payment_id' => $validated['razorpay_payment_id'],
-                'razorpay_signature' => $validated['razorpay_signature'],
-                'paid_at' => Carbon::now(),
-            ]);
-
-            // Increment coupon usage
-            if ($lockedOrder->coupon) {
-                $this->couponService->incrementUsage($lockedOrder->coupon);
-            }
-
-            app(InfluencerCommissionService::class)->syncOrderStatus($lockedOrder);
-            app(RazorpayAccountingService::class)->recordPendingFromOrder($lockedOrder);
-
-            // Deduct stock safely with locking
-            $this->stockService->deductStockForOrder($lockedOrder);
-
-            // Generate GST Tax Invoice
-            $this->invoiceService->generateForOrder($lockedOrder);
-
-            // Record Unified Customer Lead
-            $this->leadService->recordLeadFromOrder($lockedOrder);
-        });
+        $this->paymentCompletionService->completePaidOrder(
+            $order,
+            $validated['razorpay_payment_id'],
+            $validated['razorpay_signature'],
+            $isSimulated,
+            $paymentEntity,
+        );
 
         if ($request->hasSession()) {
             $request->session()->put("checkout_orders.{$order->order_number}", true);
@@ -665,6 +634,33 @@ class CheckoutController extends Controller
             'success' => true,
             'redirect_url' => route('checkout.confirmation', ['orderNumber' => $order->order_number]),
         ]);
+    }
+
+    /**
+     * Record a client-reported Razorpay payment failure so the customer can safely retry.
+     */
+    public function recordPaymentFailure(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'order_number' => ['required', 'string'],
+            'razorpay_order_id' => ['required', 'string'],
+            'error_description' => ['nullable', 'string', 'max:400'],
+        ]);
+
+        $order = Order::where('order_number', $validated['order_number'])->first();
+        if (! $order || empty($order->razorpay_order_id) || ! hash_equals((string) $order->razorpay_order_id, $validated['razorpay_order_id'])) {
+            return response()->json(['success' => false], 404);
+        }
+
+        if (! $order->isPaid()) {
+            $reason = trim((string) ($validated['error_description'] ?? ''));
+            $this->paymentCompletionService->markFailed(
+                $order,
+                $reason !== '' ? 'Payment failed: '.$reason : 'Payment failed during checkout.'
+            );
+        }
+
+        return response()->json(['success' => true]);
     }
 
     /**

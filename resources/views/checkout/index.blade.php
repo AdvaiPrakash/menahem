@@ -508,6 +508,7 @@
                         modal: {
                             ondismiss: () => {
                                 this.isProcessing = false;
+                                this.errorMessage = 'Payment was cancelled before completion. You can click Pay to retry.';
                             }
                         }
                     };
@@ -515,6 +516,24 @@
                     // Check if Razorpay script is loaded for live/keyed checkout, otherwise open Simulated Test Payment Modal
                     if (typeof Razorpay !== 'undefined' && data.razorpay_key_id && !data.is_simulated && !String(data.razorpay_order_id || '').startsWith('order_sim_')) {
                         const rzp = new Razorpay(options);
+                        rzp.on('payment.failed', (failureResponse) => {
+                            this.isProcessing = false;
+                            const description = failureResponse?.error?.description || 'Payment failed at the gateway. Please retry or try another payment method.';
+                            this.errorMessage = description;
+
+                            fetch('{{ route('checkout.payment-failed') }}', {
+                                method: 'POST',
+                                headers: {
+                                    'Content-Type': 'application/json',
+                                    'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                                },
+                                body: JSON.stringify({
+                                    order_number: data.order_number,
+                                    razorpay_order_id: data.razorpay_order_id,
+                                    error_description: description
+                                })
+                            }).catch(() => {});
+                        });
                         rzp.open();
                     } else {
                         this.simulatedOrderData = data;

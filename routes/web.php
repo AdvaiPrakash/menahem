@@ -77,6 +77,7 @@ Route::post('/checkout/validate-coupon', [CheckoutController::class, 'validateCo
 Route::post('/checkout/calculate', [CheckoutController::class, 'calculateTotals'])->name('checkout.calculate');
 Route::post('/checkout/create-order', [CheckoutController::class, 'createOrder'])->name('checkout.create-order');
 Route::post('/checkout/verify-payment', [CheckoutController::class, 'verifyPayment'])->name('checkout.verify-payment');
+Route::post('/checkout/payment-failed', [CheckoutController::class, 'recordPaymentFailure'])->name('checkout.payment-failed');
 Route::get('/orders/{orderNumber}/confirmation', [CheckoutController::class, 'confirmation'])->name('checkout.confirmation');
 
 // Invoices Download
@@ -112,6 +113,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/account', fn () => redirect()->route('account.orders'))->name('account.dashboard');
     Route::get('/account/orders', [CustomerAccountController::class, 'orders'])->name('account.orders');
     Route::get('/account/orders/{orderNumber}', [CustomerAccountController::class, 'showOrder'])->name('account.orders.show');
+    Route::post('/account/orders/{orderNumber}/pay-now', [CustomerAccountController::class, 'payNow'])->name('account.orders.pay-now');
 });
 
 /*

@@ -27,6 +27,8 @@
             </div>
         @endif
 
+        @include('account.partials.pay-now-script')
+
         <!-- Orders Listing -->
         <div class="space-y-6">
             @forelse($orders as $order)
@@ -86,6 +88,14 @@
                                 <span class="text-slate-500 text-[11px] block text-right">Grand Total</span>
                                 <span class="text-base font-bold text-[#2B3326]">₹{{ number_format($order->grand_total, 2) }}</span>
                             </div>
+
+                            @if(! $order->isPaid() && ! $order->isCancelled() && in_array($order->payment_status, ['pending', 'failed'], true))
+                                <button type="button"
+                                        onclick="window.retryOrderPayment('{{ $order->order_number }}', this)"
+                                        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#384230] hover:bg-[#2C3424] text-white text-xs font-bold transition-colors cursor-pointer">
+                                    <span>{{ $order->payment_status === 'failed' ? 'Retry Payment' : 'Pay Now' }}</span>
+                                </button>
+                            @endif
 
                             @if($order->invoice)
                                 <a href="{{ route('account.orders.invoice', ['orderNumber' => $order->order_number]) }}" 

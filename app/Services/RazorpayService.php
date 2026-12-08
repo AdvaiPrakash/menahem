@@ -48,7 +48,9 @@ class RazorpayService
      */
     public function getMode(): string
     {
-        return Setting::get('razorpay_mode', 'test');
+        $mode = strtolower((string) (config('services.razorpay.mode') ?: Setting::get('razorpay_mode', 'test')));
+
+        return $mode === 'live' ? 'live' : 'test';
     }
 
     /**
@@ -182,5 +184,100 @@ class RazorpayService
         $expectedSignature = hash_hmac('sha256', $rawPayload, $secret);
 
         return hash_equals($expectedSignature, $signature);
+    }
+
+    /**
+     * Fetch a payment entity from Razorpay REST API v1 for fee/method reconciliation.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function fetchPayment(string $paymentId): ?array
+    {
+        if ($paymentId === '' || str_starts_with($paymentId, 'pay_sim_')) {
+            return null;
+        }
+
+        $keyId = $this->getKeyId();
+        $keySecret = $this->getKeySecret();
+
+        if (empty($keyId) || empty($keySecret)) {
+            return null;
+        }
+
+        try {
+            $response = Http::withBasicAuth($keyId, $keySecret)
+                ->timeout(10)
+                ->get("https://api.razorpay.com/v1/payments/{$paymentId}");
+
+            if ($response->successful()) {
+                $data = $response->json();
+
+                return is_array($data) ? $data : null;
+            }
+
+            Log::warning('Razorpay fetchPayment returned non-success status.', [
+                'status' => $response->status(),
+                'payment_id' => $paymentId,
+            ]);
+        } catch (\Throwable $e) {
+            Log::warning('Razorpay fetchPayment exception: '.$e->getMessage(), [
+                'payment_id' => $paymentId,
+            ]);
+        }
+
+        return null;
+    }
+
+    /**
+     * Extract non-sensitive payment details from a Razorpay payment entity.
+     *
+     * @param  array<string, mixed>  $paymentEntity
+     * @return array<string, mixed>
+     */
+    public function sanitizePaymentDetails(array $paymentEntity): array
+    {
+        $card = is_array($paymentEntity['card'] ?? null) ? $paymentEntity['card'] : [];
+
+        return array_filter([
+            'id' => $paymentEntity['id'] ?? null,
+            'order_id' => $paymentEntity['order_id'] ?? null,
+            'method' => $paymentEntity['method'] ?? null,
+            'status' => $paymentEntity['status'] ?? null,
+            'amount' => $paymentEntity['amount'] ?? null,
+            'currency' => $paymentEntity['currency'] ?? null,
+            'bank' => $paymentEntity['bank'] ?? null,
+            'wallet' => $paymentEntity['wallet'] ?? null,
+            'vpa' => $paymentEntity['vpa'] ?? null,
+            'card_last4' => $card['last4'] ?? null,
+            'card_network' => $card['network'] ?? null,
+            'captured' => $paymentEntity['captured'] ?? null,
+            'fee' => $paymentEntity['fee'] ?? null,
+            'tax' => $paymentEntity['tax'] ?? null,
+            'settlement_id' => $paymentEntity['settlement_id'] ?? null,
+            'created_at' => $paymentEntity['created_at'] ?? null,
+        ], static fn ($value) => $value !== null && $value !== '');
+    }
+
+    /**
+     * Format a human-readable payment method label from a Razorpay payment entity.
+     *
+     * @param  array<string, mixed>  $paymentEntity
+     */
+    public function formatPaymentMethod(array $paymentEntity, bool $isSimulated = false): string
+    {
+        if ($isSimulated) {
+            return 'Simulated Test Payment';
+        }
+
+        $method = strtolower((string) ($paymentEntity['method'] ?? ''));
+
+        return match ($method) {
+            'upi' => 'Razorpay (UPI)',
+            'card' => 'Razorpay (Card)',
+            'netbanking' => 'Razorpay (Netbanking)',
+            'wallet' => 'Razorpay (Wallet)',
+            'emi' => 'Razorpay (EMI)',
+            default => 'Razorpay',
+        };
     }
 }

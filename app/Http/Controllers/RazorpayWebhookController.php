@@ -3,25 +3,18 @@
 namespace App\Http\Controllers;
 
 use App\Models\Order;
-use App\Services\CustomerLeadService;
-use App\Services\InfluencerCommissionService;
-use App\Services\InvoiceService;
-use App\Services\RazorpayAccountingService;
+use App\Services\OrderPaymentCompletionService;
 use App\Services\RazorpayService;
-use App\Services\StockService;
-use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 class RazorpayWebhookController extends Controller
 {
     public function __construct(
         protected RazorpayService $razorpayService,
-        protected StockService $stockService,
-        protected InvoiceService $invoiceService,
-        protected CustomerLeadService $leadService
+        protected OrderPaymentCompletionService $paymentCompletionService,
     ) {}
 
     /**
@@ -38,21 +31,32 @@ class RazorpayWebhookController extends Controller
             return response()->json(['status' => 'invalid_signature'], 400);
         }
 
-        $data = json_decode($rawPayload, true);
-        $event = $data['event'] ?? '';
-        $payload = $data['payload'] ?? [];
+        $eventId = trim((string) $request->header('X-Razorpay-Event-Id', ''));
+        if ($eventId !== '' && ! Cache::add("razorpay_webhook_event:{$eventId}", true, now()->addDays(3))) {
+            return response()->json(['status' => 'duplicate_ignored']);
+        }
 
-        Log::info("Razorpay webhook event received: {$event}");
+        $data = json_decode($rawPayload, true);
+        if (! is_array($data)) {
+            return response()->json(['status' => 'invalid_payload'], 400);
+        }
+
+        $event = (string) ($data['event'] ?? '');
+        $payload = is_array($data['payload'] ?? null) ? $data['payload'] : [];
+
+        Log::info("Razorpay webhook event received: {$event}", array_filter([
+            'event_id' => $eventId ?: null,
+        ]));
 
         if ($event === 'payment.captured' || $event === 'order.paid') {
-            $paymentEntity = $payload['payment']['entity'] ?? [];
-            $razorpayOrderId = $paymentEntity['order_id'] ?? null;
+            $paymentEntity = is_array($payload['payment']['entity'] ?? null) ? $payload['payment']['entity'] : [];
+            $razorpayOrderId = $paymentEntity['order_id'] ?? ($payload['order']['entity']['id'] ?? null);
             $razorpayPaymentId = $paymentEntity['id'] ?? null;
 
             if ($razorpayOrderId) {
                 $order = Order::where('razorpay_order_id', $razorpayOrderId)->first();
 
-                if ($order && ! $order->isPaid()) {
+                if ($order) {
                     $paidPaise = isset($paymentEntity['amount']) ? (int) $paymentEntity['amount'] : null;
                     $expectedPaise = (int) round($order->grand_total * 100);
                     $currency = strtoupper((string) ($paymentEntity['currency'] ?? $order->currency ?? 'INR'));
@@ -68,42 +72,27 @@ class RazorpayWebhookController extends Controller
                         return response()->json(['status' => 'amount_mismatch'], 400);
                     }
 
-                    DB::transaction(function () use ($order, $razorpayPaymentId, $paymentEntity) {
-                        $lockedOrder = Order::where('id', $order->id)->lockForUpdate()->first();
-                        if (! $lockedOrder || $lockedOrder->isPaid()) {
-                            return;
-                        }
-
-                        $lockedOrder->update([
-                            'payment_status' => 'paid',
-                            'order_status' => 'confirmed',
-                            'razorpay_payment_id' => $razorpayPaymentId ?: $lockedOrder->razorpay_payment_id,
-                            'paid_at' => Carbon::now(),
-                        ]);
-
-                        if ($lockedOrder->coupon) {
-                            $lockedOrder->coupon->increment('used_count');
-                        }
-
-                        $this->stockService->deductStockForOrder($lockedOrder);
-                        $this->invoiceService->generateForOrder($lockedOrder);
-                        $this->leadService->recordLeadFromOrder($lockedOrder);
-                        app(InfluencerCommissionService::class)->syncOrderStatus($lockedOrder);
-                        app(RazorpayAccountingService::class)->reconcileFromRazorpayPaymentEntity($lockedOrder, $paymentEntity);
-                    });
+                    $this->paymentCompletionService->completePaidOrder(
+                        $order,
+                        $razorpayPaymentId ? (string) $razorpayPaymentId : null,
+                        null,
+                        false,
+                        $paymentEntity,
+                    );
                 }
             }
         } elseif ($event === 'payment.failed') {
-            $paymentEntity = $payload['payment']['entity'] ?? [];
+            $paymentEntity = is_array($payload['payment']['entity'] ?? null) ? $payload['payment']['entity'] : [];
             $razorpayOrderId = $paymentEntity['order_id'] ?? null;
 
             if ($razorpayOrderId) {
                 $order = Order::where('razorpay_order_id', $razorpayOrderId)->first();
-                if ($order && ! $order->isPaid()) {
-                    $order->update([
-                        'payment_status' => 'failed',
-                        'notes' => 'Payment failed via webhook notification: '.($paymentEntity['error_description'] ?? 'Unknown error'),
-                    ]);
+                if ($order) {
+                    $errorDesc = (string) ($paymentEntity['error_description'] ?? 'Unknown error');
+                    $this->paymentCompletionService->markFailed(
+                        $order,
+                        'Payment failed via webhook notification: '.$errorDesc
+                    );
                 }
             }
         }
