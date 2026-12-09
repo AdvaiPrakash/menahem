@@ -468,7 +468,7 @@
                                     <span class="font-bold text-neutral-900">₹<span x-text="totals.grandTotal.toFixed(2)"></span></span>
                                 </div>
                                 <template x-for="split in splitPayments" :key="'sum-' + split.uid">
-                                    <div class="flex justify-between text-neutral-600">
+                                    <div x-show="(Number(split.amount) || 0) > 0" class="flex justify-between text-neutral-600">
                                         <span x-text="split.method"></span>
                                         <span class="font-semibold text-neutral-800">₹<span x-text="(Number(split.amount) || 0).toFixed(2)"></span></span>
                                     </div>

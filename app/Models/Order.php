@@ -138,4 +138,38 @@ class Order extends Model
             default => 'Website Order',
         };
     }
+
+    /**
+     * Return non-zero split payment entries only when at least two distinct payment methods received funds.
+     *
+     * @return array<int, array{method: string, amount: float}>
+     */
+    public function splitPaymentBreakdown(): array
+    {
+        if (! is_array($this->payment_details) || ! array_is_list($this->payment_details)) {
+            return [];
+        }
+
+        $entries = [];
+        foreach ($this->payment_details as $entry) {
+            if (! is_array($entry)) {
+                continue;
+            }
+            $method = trim((string) ($entry['method'] ?? ''));
+            $amount = round((float) ($entry['amount'] ?? 0), 2);
+            if ($method === '' || $amount <= 0.0) {
+                continue;
+            }
+            $entries[] = [
+                'method' => $method,
+                'amount' => $amount,
+            ];
+        }
+
+        if (count($entries) < 2) {
+            return [];
+        }
+
+        return $entries;
+    }
 }

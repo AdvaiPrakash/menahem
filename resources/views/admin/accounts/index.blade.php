@@ -191,10 +191,11 @@
                                         {{ ucfirst((string) $order->payment_status) }}
                                     </span>
                                 @endif
-                                @if(is_array($order->payment_details) && array_is_list($order->payment_details) && count($order->payment_details) > 1)
+                                @php $acctSplitBreakdown = $order->splitPaymentBreakdown(); @endphp
+                                @if(count($acctSplitBreakdown) >= 2)
                                     <div class="text-[10px] text-neutral-500 mt-0.5 space-y-0.5">
-                                        @foreach($order->payment_details as $pSplit)
-                                            <div>{{ $pSplit['method'] ?? '' }}: ₹{{ number_format((float) ($pSplit['amount'] ?? 0), 2) }}</div>
+                                        @foreach($acctSplitBreakdown as $pSplit)
+                                            <div>{{ $pSplit['method'] }}: ₹{{ number_format((float) $pSplit['amount'], 2) }}</div>
                                         @endforeach
                                     </div>
                                 @endif

@@ -258,4 +258,151 @@ class AdminManualBillingTest extends TestCase
             ['method' => 'Cash', 'amount' => 400],
         ], $order->payment_details);
     }
+
+    public function test_conditional_split_payment_breakdown_in_walk_in_and_normal_invoices(): void
+    {
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $product = Product::create([
+            'name' => 'Split Test Cushion',
+            'slug' => 'split-test-cushion',
+            'category' => 'Cushions',
+            'category_slug' => 'cushions',
+            'price' => '₹1,000',
+            'numeric_price' => 1000,
+            'gst_rate' => 5.00,
+            'stock_quantity' => 50,
+            'in_stock' => true,
+        ]);
+
+        // 1-3: Single payment methods (Cash, UPI/QR Code, Card) -> NO Split Payment Breakdown
+        foreach (['Cash', 'UPI', 'Card'] as $idx => $singleMethod) {
+            $this->actingAs($admin)->post(route('admin.billing.store'), [
+                'billing_mode' => 'walk_in',
+                'customer_name' => "WalkIn {$singleMethod}",
+                'customer_phone' => '987654321'.$idx,
+                'is_split_payment' => '0',
+                'payment_method' => $singleMethod,
+                'items' => [
+                    ['product_id' => $product->id, 'quantity' => 1, 'unit_price' => 1000],
+                ],
+            ])->assertRedirect();
+
+            $order = Order::latest('id')->with('invoice', 'items')->firstOrFail();
+            $this->assertSame([], $order->splitPaymentBreakdown());
+
+            $pdfHtml = view('invoices.pdf', [
+                'invoice' => $order->invoice,
+                'order' => $order,
+                'items' => $order->items,
+            ])->render();
+            $this->assertStringNotContainsString('Split Payment Breakdown', $pdfHtml);
+
+            $this->get(route('invoices.download.token', $order->invoice->pdf_token))
+                ->assertOk()
+                ->assertHeader('content-type', 'application/pdf');
+        }
+
+        // 4: Cash + UPI (2 methods) -> shows only Cash & UPI
+        $this->actingAs($admin)->post(route('admin.billing.store'), [
+            'billing_mode' => 'walk_in',
+            'customer_name' => 'WalkIn Two Split',
+            'customer_phone' => '9876543214',
+            'is_split_payment' => '1',
+            'split_payments' => [
+                ['method' => 'Cash', 'amount' => 600],
+                ['method' => 'UPI', 'amount' => 400],
+            ],
+            'items' => [
+                ['product_id' => $product->id, 'quantity' => 1, 'unit_price' => 1000],
+            ],
+        ])->assertRedirect();
+
+        $twoSplitOrder = Order::latest('id')->with('invoice', 'items')->firstOrFail();
+        $this->assertCount(2, $twoSplitOrder->splitPaymentBreakdown());
+        $twoSplitHtml = view('invoices.pdf', [
+            'invoice' => $twoSplitOrder->invoice,
+            'order' => $twoSplitOrder,
+            'items' => $twoSplitOrder->items,
+        ])->render();
+        $this->assertStringContainsString('Split Payment Breakdown:', $twoSplitHtml);
+        $this->assertStringContainsString('Cash:', $twoSplitHtml);
+        $this->assertStringContainsString('600.00', $twoSplitHtml);
+        $this->assertStringContainsString('UPI:', $twoSplitHtml);
+        $this->assertStringContainsString('400.00', $twoSplitHtml);
+        $this->assertStringNotContainsString('Card:', $twoSplitHtml);
+
+        // 5: Cash + UPI + Card (3 methods) -> shows all three
+        $this->actingAs($admin)->post(route('admin.billing.store'), [
+            'billing_mode' => 'walk_in',
+            'customer_name' => 'WalkIn Three Split',
+            'customer_phone' => '9876543215',
+            'is_split_payment' => '1',
+            'split_payments' => [
+                ['method' => 'Cash', 'amount' => 500],
+                ['method' => 'UPI', 'amount' => 300],
+                ['method' => 'Card', 'amount' => 200],
+            ],
+            'items' => [
+                ['product_id' => $product->id, 'quantity' => 1, 'unit_price' => 1000],
+            ],
+        ])->assertRedirect();
+
+        $threeSplitOrder = Order::latest('id')->with('invoice', 'items')->firstOrFail();
+        $this->assertCount(3, $threeSplitOrder->splitPaymentBreakdown());
+        $threeSplitHtml = view('invoices.pdf', [
+            'invoice' => $threeSplitOrder->invoice,
+            'order' => $threeSplitOrder,
+            'items' => $threeSplitOrder->items,
+        ])->render();
+        $this->assertStringContainsString('Split Payment Breakdown:', $threeSplitHtml);
+        $this->assertStringContainsString('500.00', $threeSplitHtml);
+        $this->assertStringContainsString('300.00', $threeSplitHtml);
+        $this->assertStringContainsString('200.00', $threeSplitHtml);
+
+        // 6: Cash + Card with UPI = 0.00 -> hides UPI row; and single non-zero + zero rows -> hides entire breakdown
+        $threeSplitOrder->update([
+            'payment_details' => [
+                ['method' => 'Cash', 'amount' => 700],
+                ['method' => 'UPI', 'amount' => 0],
+                ['method' => 'Card', 'amount' => 300],
+            ],
+        ]);
+        $filteredHtml = view('invoices.pdf', [
+            'invoice' => $threeSplitOrder->invoice,
+            'order' => $threeSplitOrder->fresh(['invoice', 'items']),
+            'items' => $threeSplitOrder->items,
+        ])->render();
+        $this->assertStringContainsString('Split Payment Breakdown:', $filteredHtml);
+        $this->assertStringContainsString('Cash:', $filteredHtml);
+        $this->assertStringContainsString('Card:', $filteredHtml);
+        $this->assertStringNotContainsString('UPI:', $filteredHtml);
+        $this->assertStringNotContainsString('&#8377;0.00', $filteredHtml);
+
+        $threeSplitOrder->update([
+            'payment_details' => [
+                ['method' => 'Cash', 'amount' => 1000],
+                ['method' => 'UPI', 'amount' => 0],
+                ['method' => 'Card', 'amount' => 0],
+            ],
+        ]);
+        $singlePositiveHtml = view('invoices.pdf', [
+            'invoice' => $threeSplitOrder->invoice,
+            'order' => $threeSplitOrder->fresh(['invoice', 'items']),
+            'items' => $threeSplitOrder->items,
+        ])->render();
+        $this->assertStringNotContainsString('Split Payment Breakdown', $singlePositiveHtml);
+
+        // 7: Normal online Razorpay invoice with associative payment_details -> NO Split Payment Breakdown
+        $threeSplitOrder->update([
+            'billing_type' => 'website',
+            'payment_method' => 'Razorpay',
+            'payment_details' => ['method' => 'upi', 'vpa' => 'customer@upi'],
+        ]);
+        $razorpayHtml = view('invoices.pdf', [
+            'invoice' => $threeSplitOrder->invoice,
+            'order' => $threeSplitOrder->fresh(['invoice', 'items']),
+            'items' => $threeSplitOrder->items,
+        ])->render();
+        $this->assertStringNotContainsString('Split Payment Breakdown', $razorpayHtml);
+    }
 }

@@ -268,11 +268,14 @@
                 <p style="font-size: 9px; color: #555;">
                     <strong>GST Treatment:</strong> Intra-state Transaction (CGST – 2.5% + SGST – 2.5% Included)
                 </p>
-                @if($order && is_array($order->payment_details) && count($order->payment_details) > 1)
+                @php
+                    $splitBreakdown = $order ? $order->splitPaymentBreakdown() : [];
+                @endphp
+                @if(count($splitBreakdown) >= 2)
                     <p style="font-size: 9px; color: #333; margin-top: 6px;">
                         <strong>Split Payment Breakdown:</strong><br>
-                        @foreach($order->payment_details as $pSplit)
-                            {{ $pSplit['method'] ?? 'Payment' }}: &#8377;{{ number_format((float) ($pSplit['amount'] ?? 0), 2) }}@if(!$loop->last) &nbsp;|&nbsp; @endif
+                        @foreach($splitBreakdown as $pSplit)
+                            {{ $pSplit['method'] }}: &#8377;{{ number_format((float) $pSplit['amount'], 2) }}@if(!$loop->last) &nbsp;|&nbsp; @endif
                         @endforeach
                     </p>
                 @endif

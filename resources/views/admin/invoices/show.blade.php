@@ -109,6 +109,17 @@
     <div class="pt-4 border-t border-neutral-200 flex flex-col sm:flex-row justify-between gap-6 text-xs">
         <div class="max-w-xs text-neutral-500">
             <p class="font-semibold text-neutral-700 mb-1">Payment Method: {{ $invoice->payment_method }}</p>
+            @php
+                $splitBreakdown = $order ? $order->splitPaymentBreakdown() : [];
+            @endphp
+            @if(count($splitBreakdown) >= 2)
+                <p class="text-[11px] text-neutral-700 mb-1.5">
+                    <span class="font-semibold">Split Payment Breakdown:</span>
+                    @foreach($splitBreakdown as $pSplit)
+                        {{ $pSplit['method'] }}: ₹{{ number_format((float) $pSplit['amount'], 2) }}@if(!$loop->last) | @endif
+                    @endforeach
+                </p>
+            @endif
             <p>This is a computer-generated tax invoice issued in compliance with the Central Goods and Services Tax Act.</p>
         </div>
 

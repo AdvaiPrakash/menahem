@@ -96,12 +96,12 @@ class AccountsController extends Controller
         ];
 
         $rows = $orders->map(function (Order $order): array {
-            $splitText = '';
-            if (is_array($order->payment_details) && array_is_list($order->payment_details) && count($order->payment_details) > 0) {
-                $splitText = collect($order->payment_details)
-                    ->map(static fn (array $p): string => ($p['method'] ?? 'Payment').': '.number_format((float) ($p['amount'] ?? 0), 2))
-                    ->implode(' | ');
-            }
+            $splitBreakdown = $order->splitPaymentBreakdown();
+            $splitText = count($splitBreakdown) >= 2
+                ? collect($splitBreakdown)
+                    ->map(static fn (array $p): string => $p['method'].': '.number_format((float) $p['amount'], 2))
+                    ->implode(' | ')
+                : '';
 
             $productsText = $order->items
                 ->map(static fn ($i): string => $i->product_name.' x'.$i->quantity)
