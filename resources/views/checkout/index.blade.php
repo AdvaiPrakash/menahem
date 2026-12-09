@@ -433,6 +433,7 @@
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
+                        'Accept': 'application/json',
                         'X-CSRF-TOKEN': '{{ csrf_token() }}'
                     },
                     body: JSON.stringify({
@@ -456,11 +457,12 @@
                         idempotency_key: this.checkoutIdempotencyKey
                     })
                 })
-                .then(r => r.json())
+                .then(r => r.json().catch(() => ({})))
                 .then(data => {
                     if (!data.success) {
                         this.isProcessing = false;
-                        this.errorMessage = data.message || 'Unable to initialize order. Please check inputs.';
+                        const firstFieldError = data.errors ? Object.values(data.errors).flat()[0] : null;
+                        this.errorMessage = data.message || firstFieldError || 'Unable to initialize order. Please check inputs.';
                         return;
                     }
 
@@ -487,6 +489,7 @@
                                 method: 'POST',
                                 headers: {
                                     'Content-Type': 'application/json',
+                                    'Accept': 'application/json',
                                     'X-CSRF-TOKEN': '{{ csrf_token() }}'
                                 },
                                 body: JSON.stringify({
@@ -539,8 +542,7 @@
                         }
                     };
 
-                    // Check if Razorpay script is loaded for live/keyed checkout, otherwise open Simulated Test Payment Modal
-                    if (typeof Razorpay !== 'undefined' && data.razorpay_key_id && !data.is_simulated && !String(data.razorpay_order_id || '').startsWith('order_sim_')) {
+                    const openRazorpayModal = () => {
                         const rzp = new Razorpay(options);
                         rzp.on('payment.failed', (failureResponse) => {
                             this.isProcessing = false;
@@ -551,6 +553,7 @@
                                 method: 'POST',
                                 headers: {
                                     'Content-Type': 'application/json',
+                                    'Accept': 'application/json',
                                     'X-CSRF-TOKEN': '{{ csrf_token() }}'
                                 },
                                 body: JSON.stringify({
@@ -561,10 +564,36 @@
                             }).catch(() => {});
                         });
                         rzp.open();
-                    } else {
+                    };
+
+                    const isSimulatedOrder = Boolean(data.is_simulated) || String(data.razorpay_order_id || '').startsWith('order_sim_');
+                    if (isSimulatedOrder) {
                         this.simulatedOrderData = data;
                         this.simulatedPaymentHandler = options.handler;
                         this.showSimulatedModal = true;
+                    } else if (typeof Razorpay !== 'undefined' && data.razorpay_key_id) {
+                        openRazorpayModal();
+                    } else if (data.razorpay_key_id) {
+                        // Dynamically retry loading Razorpay Checkout script if initial load was delayed or blocked
+                        const script = document.createElement('script');
+                        script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+                        script.async = true;
+                        script.onload = () => {
+                            if (typeof Razorpay !== 'undefined') {
+                                openRazorpayModal();
+                            } else {
+                                this.isProcessing = false;
+                                this.errorMessage = 'Razorpay Checkout could not initialize. Please refresh and try again.';
+                            }
+                        };
+                        script.onerror = () => {
+                            this.isProcessing = false;
+                            this.errorMessage = 'Unable to load Razorpay Checkout. Please disable ad blockers or check your internet connection and retry.';
+                        };
+                        document.head.appendChild(script);
+                    } else {
+                        this.isProcessing = false;
+                        this.errorMessage = 'Payment gateway configuration is incomplete. Please contact support.';
                     }
                 })
                 .catch(err => {

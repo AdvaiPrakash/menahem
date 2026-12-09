@@ -14,7 +14,7 @@ class RazorpayService
      */
     public function getKeyId(): string
     {
-        return (string) (Setting::get('razorpay_key_id') ?: config('services.razorpay.key_id', ''));
+        return trim((string) (Setting::get('razorpay_key_id') ?: config('services.razorpay.key_id', '')));
     }
 
     /**
@@ -22,7 +22,7 @@ class RazorpayService
      */
     public function getKeySecret(): string
     {
-        return (string) (Setting::get('razorpay_key_secret') ?: config('services.razorpay.key_secret', ''));
+        return trim((string) (Setting::get('razorpay_key_secret') ?: config('services.razorpay.key_secret', '')));
     }
 
     /**
@@ -30,9 +30,9 @@ class RazorpayService
      */
     public function getWebhookSecret(): string
     {
-        $configured = Setting::get('razorpay_webhook_secret') ?: config('services.razorpay.webhook_secret', '');
+        $configured = trim((string) (Setting::get('razorpay_webhook_secret') ?: config('services.razorpay.webhook_secret', '')));
 
-        return (string) ($configured ?: $this->getKeySecret());
+        return $configured !== '' ? $configured : $this->getKeySecret();
     }
 
     /**
