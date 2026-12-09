@@ -112,6 +112,14 @@ class FormValidationAndSecurityTest extends TestCase
             ->assertJsonValidationErrors(['billing_address_line1', 'billing_city', 'billing_state', 'billing_pin_code']);
     }
 
+    public function test_checkout_page_does_not_break_x_data_attribute_with_unescaped_quotes(): void
+    {
+        $this->get(route('checkout.index'))
+            ->assertOk()
+            ->assertDontSee('!["Andhra Pradesh"', false)
+            ->assertSee('window.__checkoutIndianStates', false);
+    }
+
     public function test_coupon_update_rejects_expires_at_before_starts_at(): void
     {
         $admin = User::factory()->create(['role' => UserRole::Admin]);

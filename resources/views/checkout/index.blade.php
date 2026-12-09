@@ -3,6 +3,9 @@
 @section('title', 'Secure Checkout · Menahem Luxury Home Essentials')
 
 @section('content')
+<script>
+    window.__checkoutIndianStates = @json(array_keys($states));
+</script>
 <div class="min-h-screen bg-[#FBFBF9] pt-24 pb-16">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8" 
          x-data="{
@@ -165,9 +168,10 @@
                 this.pinLookupError = '';
                 this.pinLookupInfo = '';
                 this.shippingError = '';
-                if (!this.isInternational && !@json(array_keys($states)).includes(this.shippingState)) {
+                const indianStates = window.__checkoutIndianStates || [];
+                if (!this.isInternational && !indianStates.includes(this.shippingState)) {
                     this.shippingState = '{{ $shippingSettings['origin_state'] ?? 'Maharashtra' }}';
-                } else if (this.isInternational && @json(array_keys($states)).includes(this.shippingState)) {
+                } else if (this.isInternational && indianStates.includes(this.shippingState)) {
                     this.shippingState = '';
                 }
                 if (this.shippingPin.trim().length >= 3) {
