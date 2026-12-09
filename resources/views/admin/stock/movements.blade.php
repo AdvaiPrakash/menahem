@@ -4,10 +4,20 @@
 @section('header_title', 'Stock Movement History')
 
 @section('header_actions')
-    <a href="{{ route('admin.stock.index') }}" 
-       class="px-3.5 py-2 rounded-none border border-neutral-300 text-neutral-700 text-xs font-semibold uppercase tracking-wider hover:bg-neutral-100 transition-colors">
-        Back to Stock
-    </a>
+    <div class="flex flex-wrap items-center gap-2">
+        <a href="{{ route('admin.stock.movements.export-excel', request()->query()) }}"
+           class="px-3 py-1.5 rounded-none border border-emerald-700 text-emerald-800 text-xs font-bold uppercase tracking-wider hover:bg-emerald-50 transition-colors bg-white">
+            Download Excel (.xlsx)
+        </a>
+        <a href="{{ route('admin.stock.movements.export-pdf', request()->query()) }}"
+           class="px-3 py-1.5 rounded-none border border-rose-700 text-rose-800 text-xs font-bold uppercase tracking-wider hover:bg-rose-50 transition-colors bg-white">
+            Download PDF (.pdf)
+        </a>
+        <a href="{{ route('admin.stock.index') }}" 
+           class="px-3.5 py-1.5 rounded-none border border-neutral-300 text-neutral-700 text-xs font-semibold uppercase tracking-wider hover:bg-neutral-100 transition-colors bg-white">
+            Back to Stock
+        </a>
+    </div>
 @endsection
 
 @section('content')

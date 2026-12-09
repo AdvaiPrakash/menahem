@@ -4,24 +4,30 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Category;
+use App\Models\ClearanceItem;
 use App\Models\Product;
 use App\Models\StockMovement;
+use App\Services\BarcodeGeneratorService;
+use App\Services\Code128BarcodeSvg;
 use App\Services\StockService;
 use App\Support\SafeImageUploader;
+use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class ProductController extends Controller
 {
     public function __construct(
-        protected StockService $stockService
+        protected StockService $stockService,
+        protected BarcodeGeneratorService $barcodeService
     ) {}
 
     /**
@@ -193,10 +199,10 @@ class ProductController extends Controller
             ? $validated['original_price']
             : ($costPrice !== null ? '₹'.number_format((float) $costPrice, 0) : null);
 
-        $baseSlug = Str::slug($validated['name']) ?: 'product';
-        $slug = Product::where('slug', $baseSlug)->exists()
-            ? $baseSlug.'-'.strtolower(Str::random(4))
-            : $baseSlug;
+        $slug = $this->barcodeService->generateUniqueSlug($validated['name']);
+        $sku = ! empty($validated['sku'])
+            ? trim((string) $validated['sku'])
+            : $this->barcodeService->generateUniqueSku();
 
         $categorySlugs = $this->buildCategorySlugs($category);
 
@@ -204,7 +210,7 @@ class ProductController extends Controller
             'category_id' => $category?->id,
             'name' => $validated['name'],
             'slug' => $slug,
-            'sku' => ! empty($validated['sku']) ? trim((string) $validated['sku']) : ('MNH-'.strtoupper(Str::random(6))),
+            'sku' => $sku,
             'hsn_code' => $validated['hsn_code'] ?? '6304',
             'gst_rate' => $validated['gst_rate'] ?? 5.00,
             'stock_quantity' => $stockQty,
@@ -234,7 +240,9 @@ class ProductController extends Controller
         ];
 
         if (Schema::hasColumn('products', 'barcode')) {
-            $productData['barcode'] = ! empty($validated['barcode']) ? trim((string) $validated['barcode']) : null;
+            $productData['barcode'] = ! empty($validated['barcode'])
+                ? trim((string) $validated['barcode'])
+                : null;
         }
         if (Schema::hasColumn('products', 'cost_price')) {
             $productData['cost_price'] = $costPrice;
@@ -536,20 +544,126 @@ class ProductController extends Controller
     }
 
     /**
-     * Generate (if missing) and display a printable barcode label for a product.
+     * Generate (if missing) and display a quantity-based printable barcode label sheet.
      */
-    public function barcode(Product $product): View
+    public function barcode(Request $request, Product $product): View
     {
-        if (Schema::hasColumn('products', 'barcode') && empty($product->barcode)) {
-            $product->update([
-                'barcode' => 'MNH-'.str_pad((string) $product->id, 6, '0', STR_PAD_LEFT),
-            ]);
-            $product->refresh();
-        }
+        $barcodeValue = $this->barcodeService->assignIfMissing($product);
+        $product->refresh();
+
+        $qty = max(1, min(500, (int) $request->query('qty', 1)));
+        $size = in_array($request->query('size'), ['small', 'medium', 'large'], true)
+            ? (string) $request->query('size')
+            : 'medium';
+        $marginMm = max(0, min(15, (int) $request->query('margin', 4)));
+        $gapMm = max(1, min(15, (int) $request->query('gap', 3)));
+
+        $barcodeSvg = Code128BarcodeSvg::render($barcodeValue, $size === 'small' ? 34 : ($size === 'large' ? 54 : 44));
 
         return view('admin.products.barcode', [
             'product' => $product,
-            'barcodeValue' => $product->barcodeValue(),
+            'barcodeValue' => $barcodeValue,
+            'barcodeSvg' => $barcodeSvg,
+            'qty' => $qty,
+            'size' => $size,
+            'marginMm' => $marginMm,
+            'gapMm' => $gapMm,
+        ]);
+    }
+
+    /**
+     * Export quantity-based barcode labels as a printable PDF.
+     */
+    public function barcodePdf(Request $request, Product $product): Response
+    {
+        $barcodeValue = $this->barcodeService->assignIfMissing($product);
+        $product->refresh();
+
+        $qty = max(1, min(500, (int) $request->query('qty', 1)));
+        $size = in_array($request->query('size'), ['small', 'medium', 'large'], true)
+            ? (string) $request->query('size')
+            : 'medium';
+        $marginMm = max(0, min(15, (int) $request->query('margin', 4)));
+        $gapMm = max(1, min(15, (int) $request->query('gap', 3)));
+
+        $barcodeSvg = Code128BarcodeSvg::render($barcodeValue, $size === 'small' ? 32 : ($size === 'large' ? 50 : 40));
+
+        $pdf = Pdf::loadView('admin.products.barcode-pdf', [
+            'product' => $product,
+            'barcodeValue' => $barcodeValue,
+            'barcodeSvg' => $barcodeSvg,
+            'qty' => $qty,
+            'size' => $size,
+            'marginMm' => $marginMm,
+            'gapMm' => $gapMm,
+        ])->setPaper('a4', 'portrait');
+
+        $filename = 'barcode-'.($product->slug ?: $product->id).'-x'.$qty.'.pdf';
+
+        return $pdf->download($filename);
+    }
+
+    /**
+     * Smart AJAX product lookup for Purchase Items and Manual Billing.
+     */
+    public function lookup(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'q' => ['nullable', 'string', 'max:120'],
+            'limit' => ['nullable', 'integer', 'min:1', 'max:30'],
+        ]);
+
+        $raw = trim((string) ($validated['q'] ?? ''));
+        $limit = (int) ($validated['limit'] ?? 20);
+        $hasBarcode = Schema::hasColumn('products', 'barcode');
+        $hasCostPrice = Schema::hasColumn('products', 'cost_price');
+
+        $query = Product::query();
+        if (ClearanceItem::tableExists()) {
+            $query->with('clearanceItem');
+        }
+
+        if ($raw !== '') {
+            $escaped = addcslashes(mb_strtolower($raw), '%_\\');
+            $like = "%{$escaped}%";
+            $query->where(function ($sub) use ($like, $hasBarcode): void {
+                $sub->whereRaw('LOWER(name) LIKE ?', [$like])
+                    ->orWhereRaw("LOWER(COALESCE(sku, '')) LIKE ?", [$like])
+                    ->orWhereRaw("LOWER(COALESCE(slug, '')) LIKE ?", [$like])
+                    ->orWhereRaw("LOWER(COALESCE(hsn_code, '')) LIKE ?", [$like])
+                    ->orWhereRaw("LOWER(COALESCE(category, '')) LIKE ?", [$like]);
+
+                if ($hasBarcode) {
+                    $sub->orWhereRaw("LOWER(COALESCE(barcode, '')) LIKE ?", [$like]);
+                }
+            });
+        }
+
+        $products = $query
+            ->orderBy('name')
+            ->limit($limit)
+            ->get()
+            ->map(static function (Product $p) use ($hasCostPrice): array {
+                return [
+                    'id' => (int) $p->id,
+                    'name' => (string) $p->name,
+                    'sku' => (string) ($p->sku ?? ''),
+                    'barcode' => $p->barcodeValue(),
+                    'raw_barcode' => (string) ($p->barcode ?? ''),
+                    'hsn_code' => (string) ($p->hsn_code ?? '6304'),
+                    'gst_rate' => (float) ($p->gst_rate ?? 5.0),
+                    'stock_quantity' => (int) ($p->stock_quantity ?? 0),
+                    'cost_price' => $hasCostPrice && $p->cost_price !== null ? round((float) $p->cost_price, 2) : 0.0,
+                    'selling_price' => round((float) $p->effectivePrice(), 2),
+                    'numeric_price' => (int) ($p->numeric_price ?? 0),
+                    'category' => (string) ($p->category ?? 'Uncategorized'),
+                ];
+            })
+            ->values();
+
+        return response()->json([
+            'success' => true,
+            'products' => $products,
         ]);
     }
 

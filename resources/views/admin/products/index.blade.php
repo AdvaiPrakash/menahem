@@ -14,7 +14,51 @@
 @endsection
 
 @section('content')
-<div x-data="{ stockModalOpen: false, stockProductId: null, stockProductName: '', stockQty: 0, stockReason: '' }">
+<div x-data="{
+    stockModalOpen: false,
+    stockProductId: null,
+    stockProductName: '',
+    stockQty: 0,
+    stockReason: '',
+    barcodeModalOpen: false,
+    barcodeProductId: null,
+    barcodeProductName: '',
+    barcodeCode: '',
+    barcodeQty: 1,
+    barcodeSize: 'medium',
+    barcodeMargin: 4,
+    barcodeGap: 3,
+    openBarcodeModal(id, name, code) {
+        this.barcodeProductId = id;
+        this.barcodeProductName = name;
+        this.barcodeCode = code;
+        this.barcodeQty = 1;
+        this.barcodeSize = 'medium';
+        this.barcodeMargin = 4;
+        this.barcodeGap = 3;
+        this.barcodeModalOpen = true;
+        this.$nextTick(() => this.renderModalBarcode());
+    },
+    renderModalBarcode() {
+        if (window.JsBarcode && this.$refs.modalBarcodeSvg && this.barcodeCode) {
+            window.JsBarcode(this.$refs.modalBarcodeSvg, this.barcodeCode, {
+                format: 'CODE128',
+                width: 2,
+                height: 52,
+                displayValue: false,
+                margin: 4
+            });
+        }
+    },
+    barcodePrintUrl() {
+        const qty = Math.max(1, Math.min(500, Number(this.barcodeQty) || 1));
+        return `/admin/products/${this.barcodeProductId}/barcode?qty=${qty}&size=${this.barcodeSize}&margin=${this.barcodeMargin}&gap=${this.barcodeGap}`;
+    },
+    barcodePdfUrl() {
+        const qty = Math.max(1, Math.min(500, Number(this.barcodeQty) || 1));
+        return `/admin/products/${this.barcodeProductId}/barcode/pdf?qty=${qty}&size=${this.barcodeSize}&margin=${this.barcodeMargin}&gap=${this.barcodeGap}`;
+    }
+}">
     <!-- Filter & Search Bar -->
     <div class="bg-white p-4 rounded-none border border-neutral-200 shadow-none mb-6">
         <form method="GET" action="{{ route('admin.products.index') }}" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
@@ -153,10 +197,12 @@
                         </td>
                         <td class="px-4 py-4 text-right">
                             <div class="flex items-center justify-end gap-1.5">
-                                <a href="{{ route('admin.products.barcode', $product) }}" target="_blank"
-                                   class="px-2 py-1 rounded-none bg-white hover:bg-neutral-100 text-neutral-700 text-[11px] font-semibold border border-neutral-300" title="Generate / Print Barcode">
+                                <button type="button"
+                                        @click="openBarcodeModal({{ $product->id }}, @js($product->name), @js($product->barcodeValue()))"
+                                        class="px-2 py-1 rounded-none bg-white hover:bg-neutral-100 text-neutral-700 text-[11px] font-semibold border border-neutral-300 cursor-pointer"
+                                        title="Generate / Print Barcode">
                                     Barcode
-                                </a>
+                                </button>
                                 @if(auth()->user()->canEditContent())
                                 <a href="{{ route('admin.products.edit', $product) }}"
                                    class="px-2.5 py-1 rounded-none bg-neutral-100 hover:bg-neutral-900 hover:text-white text-neutral-800 text-[11px] font-semibold transition-colors border border-neutral-300">
@@ -213,9 +259,11 @@
 
                 <!-- Mobile Action Bar -->
                 <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-neutral-200">
-                    <a href="{{ route('admin.products.barcode', $product) }}" target="_blank" class="text-xs font-semibold text-neutral-700 underline">
+                    <button type="button"
+                            @click="openBarcodeModal({{ $product->id }}, @js($product->name), @js($product->barcodeValue()))"
+                            class="text-xs font-semibold text-neutral-700 underline cursor-pointer">
                         Barcode
-                    </a>
+                    </button>
                     @if(auth()->user()->canEditContent())
                     <div class="flex items-center gap-2">
                         <button type="button"
@@ -242,6 +290,70 @@
             {{ $products->links() }}
         </div>
         @endif
+    </div>
+
+    <!-- Barcode Action Modal -->
+    <div x-show="barcodeModalOpen"
+         x-cloak
+         @keydown.escape.window="barcodeModalOpen = false"
+         class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+        <div @click.outside="barcodeModalOpen = false" class="bg-white border border-neutral-300 w-full max-w-md p-5 space-y-4">
+            <div class="flex items-center justify-between border-b border-neutral-200 pb-2.5">
+                <div>
+                    <h3 class="text-sm font-bold text-neutral-900">Product Barcode Labels</h3>
+                    <p class="text-[11px] text-neutral-500 truncate max-w-[290px]" x-text="barcodeProductName"></p>
+                </div>
+                <button type="button" @click="barcodeModalOpen = false" class="text-neutral-400 hover:text-neutral-900 font-bold text-sm cursor-pointer">✕</button>
+            </div>
+
+            <div class="border border-neutral-200 bg-neutral-50 p-4 text-center space-y-1.5">
+                <p class="text-xs font-bold text-neutral-900 truncate" x-text="barcodeProductName"></p>
+                <div class="flex justify-center bg-white border border-neutral-200 py-2 px-3">
+                    <svg x-ref="modalBarcodeSvg" class="max-w-full h-14"></svg>
+                </div>
+                <p class="font-mono text-xs font-bold tracking-wider text-neutral-800" x-text="barcodeCode"></p>
+            </div>
+
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div class="col-span-2 sm:col-span-1">
+                    <label class="block text-[10px] font-bold uppercase tracking-wider text-neutral-600 mb-1">Quantity</label>
+                    <input type="number" min="1" max="500" x-model.number="barcodeQty"
+                           class="w-full px-2.5 py-2 border border-neutral-300 text-xs font-bold text-neutral-900">
+                </div>
+                <div class="col-span-2 sm:col-span-1">
+                    <label class="block text-[10px] font-bold uppercase tracking-wider text-neutral-600 mb-1">Label Size</label>
+                    <select x-model="barcodeSize" class="w-full px-2 py-2 border border-neutral-300 text-xs text-neutral-900">
+                        <option value="small">Small</option>
+                        <option value="medium">Medium</option>
+                        <option value="large">Large</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold uppercase tracking-wider text-neutral-600 mb-1">Margin (mm)</label>
+                    <input type="number" min="0" max="15" x-model.number="barcodeMargin"
+                           class="w-full px-2.5 py-2 border border-neutral-300 text-xs text-neutral-900">
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold uppercase tracking-wider text-neutral-600 mb-1">Spacing (mm)</label>
+                    <input type="number" min="1" max="15" x-model.number="barcodeGap"
+                           class="w-full px-2.5 py-2 border border-neutral-300 text-xs text-neutral-900">
+                </div>
+            </div>
+
+            <div class="flex items-center justify-end gap-2 pt-2 border-t border-neutral-200">
+                <button type="button" @click="barcodeModalOpen = false" class="px-3 py-2 border border-neutral-300 text-xs font-semibold text-neutral-700 cursor-pointer">
+                    Close
+                </button>
+                <a :href="barcodePdfUrl()"
+                   class="px-3.5 py-2 border border-neutral-900 bg-white hover:bg-neutral-100 text-neutral-900 text-xs font-bold uppercase cursor-pointer">
+                    Download PDF
+                </a>
+                <a :href="barcodePrintUrl()" target="_blank"
+                   class="px-3.5 py-2 bg-neutral-900 hover:bg-black text-white text-xs font-bold uppercase cursor-pointer">
+                    Print (<span x-text="Math.max(1, Math.min(500, Number(barcodeQty) || 1))"></span>)
+                </a>
+            </div>
+        </div>
     </div>
 
     <!-- Direct Stock Edit Modal -->
@@ -279,4 +391,5 @@
         </div>
     </div>
 </div>
+<script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js" defer></script>
 @endsection

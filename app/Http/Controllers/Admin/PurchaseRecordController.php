@@ -9,6 +9,7 @@ use App\Models\Purchase;
 use App\Models\PurchasePayment;
 use App\Models\Vendor;
 use App\Rules\PhoneNumber;
+use App\Services\BarcodeGeneratorService;
 use App\Services\StockService;
 use App\Support\PhoneNumberNormalizer;
 use Illuminate\Http\JsonResponse;
@@ -358,12 +359,11 @@ class PurchaseRecordController extends Controller
             : null;
 
         $product = DB::transaction(function () use ($validated, $category): Product {
-            $baseSlug = Str::slug($validated['name']) ?: 'product';
-            $slug = $baseSlug;
-            $counter = 1;
-            while (Product::where('slug', $slug)->exists()) {
-                $slug = $baseSlug.'-'.$counter++;
-            }
+            $barcodeService = app(BarcodeGeneratorService::class);
+            $slug = $barcodeService->generateUniqueSlug($validated['name']);
+            $sku = ! empty($validated['sku'])
+                ? trim((string) $validated['sku'])
+                : $barcodeService->generateUniqueSku();
 
             $sellingPrice = (int) ($validated['numeric_price'] ?? 0);
             $costPrice = isset($validated['cost_price']) && $validated['cost_price'] !== ''
@@ -376,7 +376,7 @@ class PurchaseRecordController extends Controller
             $data = [
                 'name' => trim($validated['name']),
                 'slug' => $slug,
-                'sku' => ! empty($validated['sku']) ? trim($validated['sku']) : null,
+                'sku' => $sku,
                 'category_id' => $category?->id,
                 'category' => $category?->name ?? 'Uncategorized',
                 'category_slug' => $category?->slug ?? 'uncategorized',
@@ -393,7 +393,9 @@ class PurchaseRecordController extends Controller
             ];
 
             if (Schema::hasColumn('products', 'barcode')) {
-                $data['barcode'] = ! empty($validated['barcode']) ? trim($validated['barcode']) : null;
+                $data['barcode'] = ! empty($validated['barcode'])
+                    ? trim((string) $validated['barcode'])
+                    : $barcodeService->generateUniqueBarcode($category);
             }
             if (Schema::hasColumn('products', 'cost_price')) {
                 $data['cost_price'] = $costPrice;

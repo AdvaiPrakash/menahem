@@ -45,6 +45,9 @@ class InvoiceDownloadController extends Controller
         }
 
         $invoice = $order->invoice;
+        if (! $invoice && $order->isPaid()) {
+            $invoice = $this->invoiceService->generateForOrder($order);
+        }
         if (! $invoice) {
             abort(404, 'Invoice not found for this order.');
         }

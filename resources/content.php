@@ -39,7 +39,7 @@ return [
             ['label' => 'Home', 'url' => '#hero'],
             ['label' => 'Shop', 'url' => '#shop-categories', 'has_dropdown' => true],
             ['label' => 'Collections', 'url' => '#collections'],
-            ['label' => 'Clearance Sale', 'url' => '#clearance-sale'],
+            ['label' => 'The Outlet', 'url' => '#clearance-sale'],
             ['label' => 'Our Story', 'url' => '#about'],
         ],
         'shop_categories' => [
@@ -348,12 +348,12 @@ return [
         ],
     ],
 
-    // Section: Clearance Sale
+    // Section: The Outlet (Clearance Sale)
     'CLEARANCE_SALE' => [
-        'badge' => 'Limited Stock Clearance',
-        'heading' => 'Clearance Sale',
+        'badge' => 'The Outlet · Archival Edits',
+        'heading' => 'The Outlet',
         'subheading' => 'Archival markdowns on artisanal cotton bedsheets, blackout drapes, and cozy living essentials. Enjoy guaranteed savings up to 50% off while limited quantities last.',
-        'view_all_label' => 'Explore All Clearance Deals',
+        'view_all_label' => 'Explore The Outlet',
         'view_all_url' => '/products',
         'products' => [
             [
@@ -1003,7 +1003,7 @@ return [
         'description' => 'Explore thoughtfully curated home essentials designed to make every corner of your home more beautiful, comfortable, and welcoming.',
         'shop_links' => [
             ['label' => 'All Products', 'url' => '#all-products'],
-            ['label' => 'Clearance Sale', 'url' => '#clearance-sale'],
+            ['label' => 'The Outlet', 'url' => '#clearance-sale'],
             ['label' => 'Curtains & Drapes', 'url' => '#curtains'],
             ['label' => 'Towels & Bath', 'url' => '#towels'],
             ['label' => 'Table Linen', 'url' => '#table-linen'],

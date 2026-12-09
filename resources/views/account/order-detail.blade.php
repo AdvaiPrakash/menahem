@@ -9,7 +9,17 @@
             <a href="{{ route('account.orders') }}" class="text-xs font-bold text-[#74826B] hover:underline flex items-center gap-1">
                 &larr; Back to all orders
             </a>
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-2 flex-wrap">
+                @if(! $order->isCancelled() && in_array($order->order_status, ['placed', 'confirmed', 'processing'], true))
+                    <form method="POST" action="{{ route('account.orders.cancel', ['orderNumber' => $order->order_number]) }}"
+                          onsubmit="return confirm('Are you sure you want to cancel order #{{ $order->order_number }}?');">
+                        @csrf
+                        <button type="submit"
+                                class="inline-flex items-center px-4 py-2 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold transition-colors cursor-pointer">
+                            Cancel Order
+                        </button>
+                    </form>
+                @endif
                 @if(! $order->isPaid() && ! $order->isCancelled() && in_array($order->payment_status, ['pending', 'failed'], true))
                     <button type="button"
                             onclick="window.retryOrderPayment('{{ $order->order_number }}', this)"
@@ -17,7 +27,7 @@
                         <span>{{ $order->payment_status === 'failed' ? 'Retry Payment' : 'Pay Now' }}</span>
                     </button>
                 @endif
-                @if($order->invoice)
+                @if($order->invoice || $order->isPaid())
                     <a href="{{ route('account.orders.invoice', ['orderNumber' => $order->order_number]) }}" 
                        class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#384230] text-white text-xs font-bold hover:bg-[#2C3424] transition-colors">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
@@ -26,6 +36,17 @@
                 @endif
             </div>
         </div>
+
+        @if(session('success'))
+            <div class="mb-6 p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
+                {{ session('success') }}
+            </div>
+        @endif
+        @if(session('error'))
+            <div class="mb-6 p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold">
+                {{ session('error') }}
+            </div>
+        @endif
 
         @include('account.partials.pay-now-script')
 
@@ -83,6 +104,42 @@
                 <div class="pt-3 border-t border-neutral-200 flex justify-between text-base font-bold text-[#2B3326]">
                     <span>Grand Total:</span>
                     <span>₹{{ number_format($order->grand_total, 2) }}</span>
+                </div>
+            </div>
+
+            <!-- Delivery Address, Payment & Order Timeline -->
+            @php
+                $shipping = is_array($order->shipping_address) ? $order->shipping_address : [];
+                $steps = ['placed' => 'Placed', 'confirmed' => 'Confirmed', 'processing' => 'Processing', 'shipped' => 'Shipped', 'delivered' => 'Delivered'];
+                $stepKeys = array_keys($steps);
+                $currentIdx = array_search($order->order_status, $stepKeys, true);
+            @endphp
+            <div class="pt-6 border-t border-neutral-200 grid grid-cols-1 sm:grid-cols-2 gap-6 text-xs">
+                <div class="bg-neutral-50 rounded-xl p-4 border border-neutral-100 space-y-1">
+                    <h3 class="font-bold text-[#2B3326] uppercase tracking-wider text-[11px] mb-2">Delivery Address</h3>
+                    <p class="font-semibold text-[#2B3326]">{{ $order->customer_name }}</p>
+                    <p class="text-[#5C6654]">{{ $shipping['address_line1'] ?? '' }} {{ $shipping['address_line2'] ?? '' }}</p>
+                    <p class="text-[#5C6654]">{{ $shipping['city'] ?? '' }}, {{ $shipping['state'] ?? '' }} {{ $shipping['pin_code'] ?? '' }}</p>
+                    <p class="text-[#5C6654]">{{ $shipping['country'] ?? 'India' }}</p>
+                    @if($order->customer_phone)
+                        <p class="text-[#5C6654] pt-1">Phone: {{ $order->customer_phone }}</p>
+                    @endif
+                </div>
+                <div class="bg-neutral-50 rounded-xl p-4 border border-neutral-100 space-y-2">
+                    <h3 class="font-bold text-[#2B3326] uppercase tracking-wider text-[11px]">Payment & Status</h3>
+                    <p class="text-[#5C6654]">Payment Method: <strong class="text-[#2B3326]">{{ ucfirst($order->payment_method ?: 'Razorpay') }}</strong></p>
+                    <p class="text-[#5C6654]">Payment Status: <strong class="text-[#2B3326]">{{ ucfirst($order->payment_status) }}</strong></p>
+                    <p class="text-[#5C6654]">Order Status: <strong class="text-[#2B3326]">{{ ucfirst($order->order_status) }}</strong></p>
+                    @if(! $order->isCancelled() && $currentIdx !== false)
+                        <div class="pt-2 flex items-center gap-1.5 flex-wrap">
+                            @foreach($steps as $key => $label)
+                                @php $idx = array_search($key, $stepKeys, true); @endphp
+                                <span class="px-2 py-0.5 rounded text-[10px] font-bold {{ $idx <= $currentIdx ? 'bg-[#384230] text-white' : 'bg-neutral-200 text-neutral-500' }}">
+                                    {{ $label }}
+                                </span>
+                            @endforeach
+                        </div>
+                    @endif
                 </div>
             </div>
         </div>

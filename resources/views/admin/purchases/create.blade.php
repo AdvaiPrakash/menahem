@@ -54,10 +54,12 @@
                                        x-ref="productSearchInput"
                                        x-model="searchQuery"
                                        @focus="searchOpen = true"
-                                       @input="searchOpen = true"
+                                       @input="onPurchaseSearchInput()"
+                                       @keydown.arrow-down.prevent="movePurchaseHighlight(1)"
+                                       @keydown.arrow-up.prevent="movePurchaseHighlight(-1)"
                                        @keydown.enter.prevent="handleSearchEnter()"
                                        @keydown.escape.stop="searchOpen = false"
-                                       placeholder="Type product name, SKU, or scan barcode (e.g. MNH-000001)..."
+                                       placeholder="Type product name, SKU, or scan barcode (e.g. MNH-GEN-0001)..."
                                        class="w-full pl-3 pr-8 py-2 text-xs border border-neutral-300 bg-white focus:outline-none focus:border-neutral-900">
                                 <button type="button"
                                         x-show="searchQuery"
@@ -80,9 +82,11 @@
                         <div x-show="searchOpen && searchQuery.trim().length > 0"
                              x-cloak
                              class="absolute left-0 right-0 mt-1 bg-white border border-neutral-300 shadow-lg z-40 max-h-72 overflow-y-auto divide-y divide-neutral-100">
-                            <template x-for="prod in filteredSearchProducts" :key="prod.id">
+                            <template x-for="(prod, pIdx) in filteredSearchProducts" :key="prod.id">
                                 <button type="button"
                                         @click="addProductToPurchase(prod)"
+                                        @mouseenter="searchHighlightedIndex = pIdx"
+                                        :class="searchHighlightedIndex === pIdx ? 'bg-neutral-100' : ''"
                                         class="w-full px-3 py-2.5 text-left hover:bg-neutral-100 transition-colors flex items-center justify-between gap-3 cursor-pointer">
                                     <div class="min-w-0">
                                         <p class="text-xs font-semibold text-neutral-900 truncate" x-text="prod.name"></p>
@@ -504,6 +508,9 @@ function purchaseEntryForm() {
         items: [],
         searchQuery: '',
         searchOpen: false,
+        searchHighlightedIndex: 0,
+        searchTimer: null,
+        searchAbort: null,
 
         selectedVendorId: '',
         vendor: {
@@ -550,6 +557,45 @@ function purchaseEntryForm() {
             barcode: '',
         },
 
+        onPurchaseSearchInput() {
+            this.searchOpen = true;
+            this.searchHighlightedIndex = 0;
+            clearTimeout(this.searchTimer);
+            const q = (this.searchQuery || '').trim();
+            if (q.length < 2) return;
+            this.searchTimer = setTimeout(async () => {
+                if (this.searchAbort) this.searchAbort.abort();
+                this.searchAbort = new AbortController();
+                try {
+                    const res = await fetch(`{{ route('admin.products.lookup') }}?q=${encodeURIComponent(q)}&limit=20`, {
+                        headers: { 'Accept': 'application/json' },
+                        signal: this.searchAbort.signal,
+                    });
+                    if (!res.ok) return;
+                    const data = await res.json();
+                    if (data && Array.isArray(data.products)) {
+                        data.products.forEach((remote) => {
+                            const idx = this.products.findIndex((p) => Number(p.id) === Number(remote.id));
+                            if (idx === -1) {
+                                this.products.push(remote);
+                            } else {
+                                this.products[idx] = { ...this.products[idx], ...remote };
+                            }
+                        });
+                    }
+                } catch (e) {
+                    // Ignore aborted requests
+                }
+            }, 180);
+        },
+
+        movePurchaseHighlight(delta) {
+            const len = this.filteredSearchProducts.length;
+            if (!len) return;
+            this.searchOpen = true;
+            this.searchHighlightedIndex = (this.searchHighlightedIndex + delta + len) % len;
+        },
+
         get filteredSearchProducts() {
             const q = (this.searchQuery || '').trim().toLowerCase();
             if (!q) return [];
@@ -557,6 +603,7 @@ function purchaseEntryForm() {
                 (p.name || '').toLowerCase().includes(q) ||
                 (p.sku || '').toLowerCase().includes(q) ||
                 (p.barcode || '').toLowerCase().includes(q) ||
+                (p.hsn_code || '').toLowerCase().includes(q) ||
                 String(p.id) === q
             ).slice(0, 20);
         },
@@ -568,8 +615,9 @@ function purchaseEntryForm() {
                 return;
             }
             const matches = this.filteredSearchProducts;
-            if (matches.length === 1) {
-                this.addProductToPurchase(matches[0]);
+            if (matches.length > 0) {
+                const chosen = matches[this.searchHighlightedIndex] || matches[0];
+                this.addProductToPurchase(chosen);
             }
         },
 
@@ -585,7 +633,7 @@ function purchaseEntryForm() {
                     barcode: prod.barcode || '',
                     stock_quantity: prod.stock_quantity ?? 0,
                     quantity: 1,
-                    unit_cost: Number(prod.cost_price || prod.selling_price || 0),
+                    unit_cost: Number(prod.cost_price ?? 0),
                 });
             }
             this.searchQuery = '';

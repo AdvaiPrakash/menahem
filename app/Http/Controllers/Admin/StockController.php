@@ -90,6 +90,90 @@ class StockController extends Controller
      */
     public function movements(Request $request): View
     {
+        $movements = $this->buildFilteredMovementsQuery($request)
+            ->orderBy('id', 'desc')
+            ->paginate(20)
+            ->withQueryString();
+        $products = Product::orderBy('name')->get(['id', 'name', 'sku']);
+
+        return view('admin.stock.movements', [
+            'movements' => $movements,
+            'products' => $products,
+            'typeFilter' => $request->input('movement_type'),
+            'productFilter' => $request->input('product_id'),
+            'search' => $request->input('search'),
+        ]);
+    }
+
+    /**
+     * Export filtered stock movement history as Excel (.xlsx).
+     */
+    public function exportMovementsExcel(Request $request): Response
+    {
+        $movements = $this->buildFilteredMovementsQuery($request)
+            ->orderBy('id', 'desc')
+            ->get();
+
+        $headers = [
+            'Date & Time',
+            'Product Name',
+            'SKU',
+            'Movement Type',
+            'Previous Qty',
+            'Change',
+            'Updated Qty',
+            'Attributed To',
+            'Reason / Ref',
+        ];
+
+        $rows = $movements->map(static function (StockMovement $m): array {
+            $attributed = $m->user
+                ? $m->user->name.' ('.ucfirst($m->user->role->value ?? 'Staff').')'
+                : ($m->order ? 'Order #'.$m->order->order_number : 'System');
+
+            return [
+                $m->created_at ? $m->created_at->format('d M Y, h:i A') : '',
+                $m->product ? (string) $m->product->name : 'Deleted Product',
+                (string) ($m->product?->sku ?? ''),
+                strtoupper(str_replace('_', ' ', (string) $m->movement_type)),
+                (int) $m->previous_quantity,
+                $m->quantity_changed > 0 ? '+'.$m->quantity_changed : (string) $m->quantity_changed,
+                (int) $m->updated_quantity,
+                $attributed,
+                (string) ($m->reason ?? ''),
+            ];
+        })->all();
+
+        $binary = SimpleXlsxExporter::build($headers, $rows, 'Stock Movements');
+        $filename = 'stock-movements-'.now()->format('Y-m-d-His').'.xlsx';
+
+        return response($binary, 200, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+        ]);
+    }
+
+    /**
+     * Export filtered stock movement history as PDF (.pdf).
+     */
+    public function exportMovementsPdf(Request $request): Response
+    {
+        $movements = $this->buildFilteredMovementsQuery($request)
+            ->orderBy('id', 'desc')
+            ->get();
+
+        $pdf = Pdf::loadView('admin.stock.movements-pdf', [
+            'movements' => $movements,
+            'generatedAt' => now(),
+            'search' => $request->input('search'),
+            'typeFilter' => $request->input('movement_type'),
+        ])->setPaper('a4', 'landscape');
+
+        return $pdf->download('stock-movements-'.now()->format('Y-m-d-His').'.pdf');
+    }
+
+    protected function buildFilteredMovementsQuery(Request $request): Builder
+    {
         $query = StockMovement::query()->with(['product', 'user', 'order']);
 
         if ($type = $request->input('movement_type')) {
@@ -107,16 +191,7 @@ class StockController extends Controller
             });
         }
 
-        $movements = $query->orderBy('id', 'desc')->paginate(20)->withQueryString();
-        $products = Product::orderBy('name')->get(['id', 'name', 'sku']);
-
-        return view('admin.stock.movements', [
-            'movements' => $movements,
-            'products' => $products,
-            'typeFilter' => $type,
-            'productFilter' => $productId,
-            'search' => $search,
-        ]);
+        return $query;
     }
 
     /**

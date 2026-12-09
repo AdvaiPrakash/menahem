@@ -242,7 +242,7 @@
                 </a>
 
                 <a href="{{ route('home') }}#clearance-sale" class="text-sm font-medium text-white/85 hover:text-white transition-colors">
-                    Clearance Sale
+                    The Outlet
                 </a>
 
                 <a href="{{ route('home') }}#about" class="text-sm font-medium text-white/85 hover:text-white transition-colors">
@@ -282,9 +282,7 @@
                             title="My Account"
                             class="flex items-center gap-1.5 p-1 rounded-full text-white hover:text-[#B5C1A5] transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#B5C1A5]/50"
                         >
-                            <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#74826B] text-white flex items-center justify-center text-xs font-bold border-2 border-white/30 shadow-xs">
-                                {{ strtoupper(substr(Auth::user()->name, 0, 1)) }}
-                            </div>
+                            <x-user-avatar :user="Auth::user()" size="w-7 h-7 sm:w-8 sm:h-8" border="border-2 border-white/30 shadow-xs" />
                             <span class="hidden xl:inline text-xs font-semibold text-white/90 max-w-[90px] truncate">
                                 {{ explode(' ', Auth::user()->name)[0] }}
                             </span>
@@ -308,9 +306,7 @@
                             <!-- User Profile Info -->
                             <div class="p-3 bg-neutral-50 rounded-xl border border-neutral-100 mb-2">
                                 <div class="flex items-center gap-2.5">
-                                    <div class="w-9 h-9 rounded-full bg-[#384230] text-white flex items-center justify-center text-sm font-bold shrink-0 shadow-xs">
-                                        {{ strtoupper(substr(Auth::user()->name, 0, 1)) }}
-                                    </div>
+                                    <x-user-avatar :user="Auth::user()" size="w-9 h-9" bg="bg-[#384230]" textSize="text-sm" border="shadow-xs" />
                                     <div class="min-w-0 flex-1">
                                         <p class="text-xs font-bold text-[#2B3326] truncate">{{ Auth::user()->name }}</p>
                                         <p class="text-[11px] text-[#5C6654] truncate">{{ Auth::user()->email }}</p>
@@ -622,7 +618,7 @@
                 <a href="{{ url('/categories/bedsheets-dohars') }}" class="px-3 py-2 text-sm font-medium text-white/85 hover:text-white hover:bg-white/10 rounded-md">Bedsheets & Dohars</a>
                 <a href="{{ url('/categories/rugs') }}" class="px-3 py-2 text-sm font-medium text-white/85 hover:text-white hover:bg-white/10 rounded-md">Rugs</a>
                 <a href="{{ route('products.index') }}" class="px-3 py-2 text-sm font-medium text-white/85 hover:text-white hover:bg-white/10 rounded-md">All Products</a>
-                <a href="{{ route('home') }}#clearance-sale" @click="mobileMenuOpen = false" class="px-3 py-2 text-sm font-medium text-white/85 hover:text-white hover:bg-white/10 rounded-md">Clearance Sale</a>
+                <a href="{{ route('home') }}#clearance-sale" @click="mobileMenuOpen = false" class="px-3 py-2 text-sm font-medium text-white/85 hover:text-white hover:bg-white/10 rounded-md">The Outlet</a>
                 <a href="{{ route('home') }}#about" @click="mobileMenuOpen = false" class="px-3 py-2 text-sm font-medium text-white/85 hover:text-white hover:bg-white/10 rounded-md">Our Story</a>
                 <a href="{{ route('home') }}#contact" class="px-3 py-2 text-sm font-medium text-white/85 hover:text-white hover:bg-white/10 rounded-md">Contact Us</a>
 
@@ -631,9 +627,7 @@
                     @auth
                         <div class="bg-white/10 rounded-xl p-3 text-white space-y-2">
                             <div class="flex items-center gap-2.5">
-                                <div class="w-8 h-8 rounded-full bg-[#74826B] text-white flex items-center justify-center text-xs font-bold shrink-0">
-                                    {{ strtoupper(substr(Auth::user()->name, 0, 1)) }}
-                                </div>
+                                <x-user-avatar :user="Auth::user()" size="w-8 h-8" />
                                 <div class="min-w-0 flex-1">
                                     <p class="text-xs font-bold truncate">{{ Auth::user()->name }}</p>
                                     <p class="text-[10px] text-white/60 truncate">{{ Auth::user()->email }}</p>

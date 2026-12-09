@@ -115,6 +115,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/account/orders', [CustomerAccountController::class, 'orders'])->name('account.orders');
     Route::get('/account/orders/{orderNumber}', [CustomerAccountController::class, 'showOrder'])->name('account.orders.show');
     Route::post('/account/orders/{orderNumber}/pay-now', [CustomerAccountController::class, 'payNow'])->name('account.orders.pay-now');
+    Route::post('/account/orders/{orderNumber}/cancel', [CustomerAccountController::class, 'cancelOrder'])->name('account.orders.cancel');
 });
 
 /*
@@ -150,10 +151,12 @@ Route::prefix('admin')->name('admin.')->middleware(['web', 'admin'])->group(func
     Route::post('/notifications/read-all', [AdminNotificationController::class, 'markAllRead'])->name('notifications.read-all');
 
     // Products Management
+    Route::get('/products/lookup', [AdminProductController::class, 'lookup'])->name('products.lookup');
     Route::resource('products', AdminProductController::class)->except(['show']);
     Route::post('/products/{product}/stock', [AdminProductController::class, 'updateStock'])->name('products.update-stock');
     Route::patch('/products/{product}/toggle-active', [AdminProductController::class, 'toggleActive'])->name('products.toggle-active');
     Route::get('/products/{product}/barcode', [AdminProductController::class, 'barcode'])->name('products.barcode');
+    Route::get('/products/{product}/barcode/pdf', [AdminProductController::class, 'barcodePdf'])->name('products.barcode.pdf');
 
     // Categories Management
     Route::resource('categories', AdminCategoryController::class)->except(['show']);
@@ -212,6 +215,8 @@ Route::prefix('admin')->name('admin.')->middleware(['web', 'admin'])->group(func
     Route::get('/stock/export-pdf', [AdminStockController::class, 'exportPdf'])->name('stock.export-pdf');
     Route::post('/stock/{product}/adjust', [AdminStockController::class, 'adjust'])->name('stock.adjust');
     Route::get('/stock/movements', [AdminStockController::class, 'movements'])->name('stock.movements');
+    Route::get('/stock/movements/export-excel', [AdminStockController::class, 'exportMovementsExcel'])->name('stock.movements.export-excel');
+    Route::get('/stock/movements/export-pdf', [AdminStockController::class, 'exportMovementsPdf'])->name('stock.movements.export-pdf');
     Route::get('/stock/analysis', [AdminStockController::class, 'analysis'])->name('stock.analysis');
 
     // Module 4: Unified Customer Leads Management

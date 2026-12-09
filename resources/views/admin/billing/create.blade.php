@@ -58,10 +58,12 @@
                                 <input type="text"
                                        x-model="topSearchQuery"
                                        @focus="topSearchOpen = true"
-                                       @input="topSearchOpen = true; barcodeNotFound = ''"
+                                       @input="onBillingSearchInput()"
+                                       @keydown.arrow-down.prevent="moveBillingHighlight(1)"
+                                       @keydown.arrow-up.prevent="moveBillingHighlight(-1)"
                                        @keydown.enter.prevent="handleTopSearchEnter()"
                                        @keydown.escape.stop="topSearchOpen = false"
-                                       placeholder="Type product name, ID, SKU, or scan barcode (e.g. MNH-000001)..."
+                                       placeholder="Type product name, ID, SKU, or scan barcode (e.g. MNH-GEN-0001)..."
                                        class="w-full pl-3 pr-8 py-2 text-xs border border-neutral-300 bg-white focus:outline-none focus:border-neutral-900">
                                 <button type="button"
                                         x-show="topSearchQuery"
@@ -84,9 +86,11 @@
                         <div x-show="topSearchOpen && topSearchQuery.trim().length > 0"
                              x-cloak
                              class="absolute left-0 right-0 mt-1 bg-white border border-neutral-300 shadow-lg z-40 max-h-72 overflow-y-auto divide-y divide-neutral-100">
-                            <template x-for="prod in filteredTopSearchProducts" :key="prod.id">
+                            <template x-for="(prod, bIdx) in filteredTopSearchProducts" :key="prod.id">
                                 <button type="button"
                                         @click="addProductFromTopSearch(prod)"
+                                        @mouseenter="topSearchHighlightedIndex = bIdx"
+                                        :class="topSearchHighlightedIndex === bIdx ? 'bg-neutral-100' : ''"
                                         class="w-full px-3 py-2.5 text-left hover:bg-neutral-100 transition-colors flex items-center justify-between gap-3 cursor-pointer">
                                     <div class="min-w-0">
                                         <p class="text-xs font-semibold text-neutral-900 truncate" x-text="prod.name"></p>
@@ -818,6 +822,51 @@
                 }
             },
 
+            topSearchHighlightedIndex: 0,
+            topSearchTimer: null,
+            topSearchAbort: null,
+
+            onBillingSearchInput() {
+                this.topSearchOpen = true;
+                this.barcodeNotFound = '';
+                this.topSearchHighlightedIndex = 0;
+                clearTimeout(this.topSearchTimer);
+                const q = String(this.topSearchQuery || '').trim();
+                if (q.length < 2) return;
+                this.topSearchTimer = setTimeout(async () => {
+                    if (this.topSearchAbort) this.topSearchAbort.abort();
+                    this.topSearchAbort = new AbortController();
+                    try {
+                        const res = await fetch(`{{ route('admin.products.lookup') }}?q=${encodeURIComponent(q)}&limit=20`, {
+                            headers: { 'Accept': 'application/json' },
+                            signal: this.topSearchAbort.signal,
+                        });
+                        if (!res.ok) return;
+                        const data = await res.json();
+                        if (data && Array.isArray(data.products)) {
+                            data.products.forEach((remote) => {
+                                const mapped = { ...remote, price: Number(remote.selling_price ?? remote.numeric_price ?? 0) };
+                                const idx = this.products.findIndex((p) => Number(p.id) === Number(mapped.id));
+                                if (idx === -1) {
+                                    this.products.push(mapped);
+                                } else {
+                                    this.products[idx] = { ...this.products[idx], ...mapped };
+                                }
+                            });
+                        }
+                    } catch (e) {
+                        // Ignore aborted requests
+                    }
+                }, 180);
+            },
+
+            moveBillingHighlight(delta) {
+                const len = this.filteredTopSearchProducts.length;
+                if (!len) return;
+                this.topSearchOpen = true;
+                this.topSearchHighlightedIndex = (this.topSearchHighlightedIndex + delta + len) % len;
+            },
+
             get filteredTopSearchProducts() {
                 const q = String(this.topSearchQuery || '').trim().toLowerCase();
                 if (!q) return [];
@@ -825,6 +874,7 @@
                     String(p.name || '').toLowerCase().includes(q) ||
                     String(p.sku || '').toLowerCase().includes(q) ||
                     String(p.barcode || '').toLowerCase().includes(q) ||
+                    String(p.hsn_code || '').toLowerCase().includes(q) ||
                     String(p.id) === q
                 ).slice(0, 20);
             },
@@ -836,8 +886,9 @@
                     return;
                 }
                 const matches = this.filteredTopSearchProducts;
-                if (matches.length === 1) {
-                    this.addProductFromTopSearch(matches[0]);
+                if (matches.length > 0) {
+                    const chosen = matches[this.topSearchHighlightedIndex] || matches[0];
+                    this.addProductFromTopSearch(chosen);
                 }
             },
 

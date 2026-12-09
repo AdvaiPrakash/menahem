@@ -7,11 +7,14 @@
     <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
         <!-- Account Header -->
         <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center pb-6 border-b border-neutral-200 mb-8 gap-4">
-            <div>
-                <h1 class="text-2xl sm:text-3xl font-serif font-bold text-[#2B3326]">My Order History</h1>
-                <p class="text-xs sm:text-sm text-[#5C6654] mt-1">
-                    Welcome back, {{ $user->name }} • {{ $user->email }}
-                </p>
+            <div class="flex items-center gap-3.5">
+                <x-user-avatar :user="$user" size="w-12 h-12" textSize="text-base" border="border-2 border-[#74826B]/30 shadow-xs" />
+                <div>
+                    <h1 class="text-2xl sm:text-3xl font-serif font-bold text-[#2B3326]">My Order History</h1>
+                    <p class="text-xs sm:text-sm text-[#5C6654] mt-1">
+                        Welcome back, {{ $user->name }} • {{ $user->email }}
+                    </p>
+                </div>
             </div>
             <form action="{{ route('customer.logout') }}" method="POST">
                 @csrf
@@ -26,6 +29,11 @@
                 {{ session('success') }}
             </div>
         @endif
+        @if(session('error'))
+            <div class="mb-6 p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold">
+                {{ session('error') }}
+            </div>
+        @endif
 
         @include('account.partials.pay-now-script')
 
@@ -35,9 +43,13 @@
                 <div class="bg-white rounded-2xl border border-neutral-200 shadow-sm p-6 overflow-hidden">
                     <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center pb-4 border-b border-neutral-100 gap-3 text-xs">
                         <div>
-                            <span class="font-mono font-bold text-sm text-[#2B3326]">#{{ $order->order_number }}</span>
+                            <a href="{{ route('account.orders.show', ['orderNumber' => $order->order_number]) }}" class="font-mono font-bold text-sm text-[#2B3326] hover:text-[#74826B] hover:underline">
+                                #{{ $order->order_number }}
+                            </a>
                             <span class="text-slate-400 mx-2">•</span>
                             <span class="text-slate-500">{{ $order->created_at->format('d M Y, h:i A') }}</span>
+                            <span class="text-slate-400 mx-2">•</span>
+                            <span class="text-slate-600 font-medium">{{ $order->items->sum('quantity') }} item(s)</span>
                         </div>
                         <div class="flex items-center gap-2 flex-wrap">
                             @if($order->isSimulatedPayment())
@@ -83,11 +95,27 @@
                                 Delivering to: <strong class="text-slate-800">{{ $s['city'] ?? '' }}, {{ $s['state'] ?? '' }} - {{ $s['pin_code'] ?? '' }}</strong>
                             </p>
                         </div>
-                        <div class="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-end">
+                        <div class="flex items-center gap-2.5 flex-wrap w-full sm:w-auto justify-between sm:justify-end">
                             <div>
                                 <span class="text-slate-500 text-[11px] block text-right">Grand Total</span>
                                 <span class="text-base font-bold text-[#2B3326]">₹{{ number_format($order->grand_total, 2) }}</span>
                             </div>
+
+                            <a href="{{ route('account.orders.show', ['orderNumber' => $order->order_number]) }}"
+                               class="inline-flex items-center px-3.5 py-2 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-[#2B3326] text-xs font-bold transition-colors">
+                                View Details
+                            </a>
+
+                            @if(! $order->isCancelled() && in_array($order->order_status, ['placed', 'confirmed', 'processing'], true))
+                                <form method="POST" action="{{ route('account.orders.cancel', ['orderNumber' => $order->order_number]) }}"
+                                      onsubmit="return confirm('Are you sure you want to cancel order #{{ $order->order_number }}?');">
+                                    @csrf
+                                    <button type="submit"
+                                            class="inline-flex items-center px-3.5 py-2 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold transition-colors cursor-pointer">
+                                        Cancel Order
+                                    </button>
+                                </form>
+                            @endif
 
                             @if(! $order->isPaid() && ! $order->isCancelled() && in_array($order->payment_status, ['pending', 'failed'], true))
                                 <button type="button"
@@ -97,11 +125,11 @@
                                 </button>
                             @endif
 
-                            @if($order->invoice)
+                            @if($order->invoice || $order->isPaid())
                                 <a href="{{ route('account.orders.invoice', ['orderNumber' => $order->order_number]) }}" 
                                    class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#384230] hover:bg-[#2C3424] text-white text-xs font-bold transition-colors">
                                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-                                    <span>Download GST Invoice</span>
+                                    <span>Download Invoice</span>
                                 </a>
                             @endif
                         </div>

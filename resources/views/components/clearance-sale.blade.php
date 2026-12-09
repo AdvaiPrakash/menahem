@@ -18,12 +18,12 @@
                     <!-- Eyebrow Badge (Square-shaped rounded-md) -->
                     <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-neutral-100 text-[#2B3326] border border-neutral-200 text-xs font-bold uppercase tracking-wider mb-2.5 shadow-2xs">
                         <span class="text-[#74826B]">★</span>
-                        <span>{{ $sale['badge'] ?? 'Limited Stock Clearance' }}</span>
+                        <span>{{ $sale['badge'] ?? 'The Outlet · Archival Edits' }}</span>
                     </div>
 
                     <!-- Main Section Heading -->
                     <h2 class="text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-[#2B3326] font-serif">
-                        {{ $sale['heading'] ?? 'Clearance Sale' }}
+                        {{ $sale['heading'] ?? 'The Outlet' }}
                     </h2>
 
                     <!-- Subtitle -->

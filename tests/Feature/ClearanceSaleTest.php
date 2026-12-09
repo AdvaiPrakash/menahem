@@ -15,9 +15,9 @@ class ClearanceSaleTest extends TestCase
 
         $response->assertStatus(200);
 
-        // Asserts presence of Clearance Sale section
-        $response->assertSee('Clearance Sale');
-        $response->assertSee('Limited Stock Clearance');
+        // Asserts presence of The Outlet section
+        $response->assertSee('The Outlet');
+        $response->assertSee('The Outlet · Archival Edits');
 
         // Asserts specified percent off badges are displayed
         $response->assertSee('50% OFF');
@@ -55,7 +55,7 @@ class ClearanceSaleTest extends TestCase
         preg_match('/<nav\b[^>]*>.*?<\/nav>/s', $content, $matches);
         $navbarHtml = $matches[0];
 
-        $this->assertStringContainsString('Clearance Sale', $navbarHtml);
+        $this->assertStringContainsString('The Outlet', $navbarHtml);
         $this->assertStringContainsString('#clearance-sale', $navbarHtml);
         $this->assertStringContainsString('Our Story', $navbarHtml);
         $this->assertStringContainsString('#about', $navbarHtml);

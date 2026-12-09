@@ -4,11 +4,16 @@ namespace App\Http\Controllers;
 
 use App\Models\Order;
 use App\Models\Setting;
+use App\Models\User;
+use App\Services\InfluencerCommissionService;
 use App\Services\RazorpayService;
 use App\Services\StockService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class CustomerAccountController extends Controller
@@ -16,6 +21,7 @@ class CustomerAccountController extends Controller
     public function __construct(
         protected RazorpayService $razorpayService,
         protected StockService $stockService,
+        protected InfluencerCommissionService $commissionService,
     ) {}
 
     /**
@@ -26,10 +32,7 @@ class CustomerAccountController extends Controller
         $content = require resource_path('content.php');
         $user = Auth::user();
 
-        $orders = Order::where(function ($q) use ($user) {
-            $q->where('user_id', $user->id)
-                ->orWhere('customer_email', $user->email);
-        })
+        $orders = $this->scopeToCustomer(Order::query(), $user)
             ->with(['items', 'invoice'])
             ->orderBy('id', 'desc')
             ->paginate(10);
@@ -49,11 +52,7 @@ class CustomerAccountController extends Controller
         $content = require resource_path('content.php');
         $user = Auth::user();
 
-        $order = Order::where('order_number', $orderNumber)
-            ->where(function ($q) use ($user) {
-                $q->where('user_id', $user->id)
-                    ->orWhere('customer_email', $user->email);
-            })
+        $order = $this->scopeToCustomer(Order::query()->where('order_number', $orderNumber), $user)
             ->with(['items', 'invoice'])
             ->firstOrFail();
 
@@ -65,17 +64,54 @@ class CustomerAccountController extends Controller
     }
 
     /**
+     * Cancel an eligible customer order and restore reserved/deducted stock.
+     */
+    public function cancelOrder(Request $request, string $orderNumber): RedirectResponse
+    {
+        $user = Auth::user();
+
+        $order = $this->scopeToCustomer(Order::query()->where('order_number', $orderNumber), $user)
+            ->firstOrFail();
+
+        $result = DB::transaction(function () use ($order): array {
+            $lockedOrder = Order::where('id', $order->id)->lockForUpdate()->firstOrFail();
+
+            if ($lockedOrder->isCancelled()) {
+                return ['ok' => false, 'message' => 'This order is already cancelled.'];
+            }
+
+            if (! in_array($lockedOrder->order_status, ['placed', 'confirmed', 'processing'], true)) {
+                return ['ok' => false, 'message' => 'Orders that have been shipped or delivered cannot be cancelled online.'];
+            }
+
+            $lockedOrder->order_status = 'cancelled';
+            $lockedOrder->save();
+
+            $this->stockService->restoreStockForOrder(
+                $lockedOrder,
+                "Order #{$lockedOrder->order_number} cancelled by customer"
+            );
+
+            $this->commissionService->syncOrderStatus($lockedOrder);
+
+            return ['ok' => true, 'order' => $lockedOrder];
+        });
+
+        if (! $result['ok']) {
+            return back()->with('error', $result['message']);
+        }
+
+        return back()->with('success', "Order #{$order->order_number} has been cancelled.");
+    }
+
+    /**
      * Initialize or resume Razorpay payment for an unpaid customer order.
      */
     public function payNow(Request $request, string $orderNumber): JsonResponse
     {
         $user = Auth::user();
 
-        $order = Order::where('order_number', $orderNumber)
-            ->where(function ($q) use ($user) {
-                $q->where('user_id', $user->id)
-                    ->orWhere('customer_email', $user->email);
-            })
+        $order = $this->scopeToCustomer(Order::query()->where('order_number', $orderNumber), $user)
             ->with('items')
             ->firstOrFail();
 
@@ -160,5 +196,18 @@ class CustomerAccountController extends Controller
             'customer_phone' => $order->customer_phone,
             'business_name' => Setting::get('seller_name', 'MENAHEM'),
         ]);
+    }
+
+    /**
+     * Scope an order query strictly to the authenticated customer.
+     */
+    protected function scopeToCustomer(Builder $query, User $user): Builder
+    {
+        return $query->where(function (Builder $q) use ($user): void {
+            $q->where('user_id', $user->id);
+            if (! empty($user->email)) {
+                $q->orWhereRaw('LOWER(customer_email) = ?', [strtolower(trim((string) $user->email))]);
+            }
+        });
     }
 }
