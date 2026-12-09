@@ -10,19 +10,56 @@ use Illuminate\Support\Facades\Log;
 class RazorpayService
 {
     /**
-     * Get Razorpay Key ID from database settings or config.
+     * Resolve the active Razorpay Key ID and Key Secret as a matched pair.
+     * Prevents mixing a DB key_id with an .env key_secret (or vice versa).
+     *
+     * @return array{key_id: string, key_secret: string}
      */
-    public function getKeyId(): string
+    protected function resolveCredentialsPair(): array
     {
-        return trim((string) (Setting::get('razorpay_key_id') ?: config('services.razorpay.key_id', '')));
+        $dbKeyId = trim((string) Setting::get('razorpay_key_id', ''));
+        $dbKeySecret = trim((string) Setting::get('razorpay_key_secret', ''));
+
+        $isPlaceholder = static fn (string $val): bool => $val === ''
+            || str_contains(strtolower($val), 'placeholder');
+
+        if (! $isPlaceholder($dbKeyId) && ! $isPlaceholder($dbKeySecret)) {
+            return [
+                'key_id' => $dbKeyId,
+                'key_secret' => $dbKeySecret,
+            ];
+        }
+
+        $envKeyId = trim((string) config('services.razorpay.key_id', ''));
+        $envKeySecret = trim((string) config('services.razorpay.key_secret', ''));
+
+        if (! $isPlaceholder($envKeyId) && ! $isPlaceholder($envKeySecret)) {
+            return [
+                'key_id' => $envKeyId,
+                'key_secret' => $envKeySecret,
+            ];
+        }
+
+        return [
+            'key_id' => $dbKeyId,
+            'key_secret' => $dbKeySecret,
+        ];
     }
 
     /**
-     * Get Razorpay Key Secret from database settings or config.
+     * Get Razorpay Key ID from matched DB settings or config.
+     */
+    public function getKeyId(): string
+    {
+        return $this->resolveCredentialsPair()['key_id'];
+    }
+
+    /**
+     * Get Razorpay Key Secret from matched DB settings or config.
      */
     public function getKeySecret(): string
     {
-        return trim((string) (Setting::get('razorpay_key_secret') ?: config('services.razorpay.key_secret', '')));
+        return $this->resolveCredentialsPair()['key_secret'];
     }
 
     /**
@@ -81,6 +118,25 @@ class RazorpayService
 
         $keyId = $this->getKeyId();
         $keySecret = $this->getKeySecret();
+        $mode = $this->getMode();
+
+        if ($keyId !== '' && $mode === 'test' && str_starts_with($keyId, 'rzp_live_')) {
+            Log::error('Razorpay mode mismatch: test mode configured with live key_id.');
+
+            return [
+                'success' => false,
+                'error' => 'Razorpay configuration mismatch: Test Mode is active with a Live Key ID.',
+            ];
+        }
+
+        if ($keyId !== '' && $mode === 'live' && str_starts_with($keyId, 'rzp_test_')) {
+            Log::error('Razorpay mode mismatch: live mode configured with test key_id.');
+
+            return [
+                'success' => false,
+                'error' => 'Razorpay configuration mismatch: Live Mode is active with a Test Key ID.',
+            ];
+        }
 
         if (empty($keyId) || empty($keySecret)) {
             if (! $this->isSimulationAllowed()) {
@@ -199,6 +255,25 @@ class RazorpayService
 
         $keyId = $this->getKeyId();
         $keySecret = $this->getKeySecret();
+        $mode = $this->getMode();
+
+        if ($keyId !== '' && $mode === 'test' && str_starts_with($keyId, 'rzp_live_')) {
+            Log::error('Razorpay mode mismatch: test mode configured with live key_id.');
+
+            return [
+                'success' => false,
+                'error' => 'Razorpay configuration mismatch: Test Mode is active with a Live Key ID.',
+            ];
+        }
+
+        if ($keyId !== '' && $mode === 'live' && str_starts_with($keyId, 'rzp_test_')) {
+            Log::error('Razorpay mode mismatch: live mode configured with test key_id.');
+
+            return [
+                'success' => false,
+                'error' => 'Razorpay configuration mismatch: Live Mode is active with a Test Key ID.',
+            ];
+        }
 
         if (empty($keyId) || empty($keySecret)) {
             return null;

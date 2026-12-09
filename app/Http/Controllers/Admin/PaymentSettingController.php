@@ -61,6 +61,22 @@ class PaymentSettingController extends Controller
             'order_notification_emails' => ['nullable', 'string', 'max:500'],
         ]);
 
+        $validated['razorpay_key_id'] = trim((string) ($validated['razorpay_key_id'] ?? ''));
+        $validated['razorpay_key_secret'] = trim((string) ($validated['razorpay_key_secret'] ?? ''));
+
+        if ($validated['razorpay_key_id'] !== '') {
+            if ($validated['razorpay_mode'] === 'test' && str_starts_with($validated['razorpay_key_id'], 'rzp_live_')) {
+                return back()->withInput()->withErrors([
+                    'razorpay_key_id' => 'Test Mode requires a Test Key ID (rzp_test_...).',
+                ]);
+            }
+            if ($validated['razorpay_mode'] === 'live' && str_starts_with($validated['razorpay_key_id'], 'rzp_test_')) {
+                return back()->withInput()->withErrors([
+                    'razorpay_key_id' => 'Live Mode requires a Live Key ID (rzp_live_...).',
+                ]);
+            }
+        }
+
         $validated['seller_phone'] = PhoneNumberNormalizer::normalize($validated['seller_phone'])
             ?? trim((string) $validated['seller_phone']);
 

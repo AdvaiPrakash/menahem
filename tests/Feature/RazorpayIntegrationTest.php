@@ -12,6 +12,7 @@ use App\Models\Product;
 use App\Models\RazorpayTransaction;
 use App\Models\Setting;
 use App\Models\User;
+use App\Services\RazorpayService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
@@ -387,5 +388,80 @@ class RazorpayIntegrationTest extends TestCase
 
         $this->assertSame('pending', $order->fresh()->payment_status);
         $this->assertSame(10, $this->product->fresh()->stock_quantity);
+    }
+
+    public function test_razorpay_service_resolves_matched_credential_pair_and_detects_mode_mismatch(): void
+    {
+        // Partial DB config (only key_id, empty key_secret) must NOT mix with .env secret
+        config(['services.razorpay.key_id' => 'rzp_test_env_id', 'services.razorpay.key_secret' => 'env_secret']);
+        Setting::set('razorpay_key_id', 'rzp_test_db_only', 'payment');
+        Setting::set('razorpay_key_secret', '', 'payment');
+
+        $service = app(RazorpayService::class);
+        $this->assertSame('rzp_test_env_id', $service->getKeyId());
+        $this->assertSame('env_secret', $service->getKeySecret());
+
+        // Seeded placeholder DB credentials must NOT override valid .env credentials
+        Setting::set('razorpay_key_id', 'rzp_test_placeholder_key', 'payment');
+        Setting::set('razorpay_key_secret', 'rzp_test_placeholder_secret', 'payment');
+        $this->assertSame('rzp_test_env_id', $service->getKeyId());
+        $this->assertSame('env_secret', $service->getKeySecret());
+
+        // Mode mismatch detection (test mode with live key)
+        Setting::set('razorpay_key_id', 'rzp_live_mismatch', 'payment');
+        Setting::set('razorpay_key_secret', 'live_secret', 'payment');
+        Setting::set('razorpay_mode', 'test', 'payment');
+        config(['services.razorpay.mode' => 'test']);
+
+        $order = Order::create([
+            'order_number' => 'ORD-MISMATCH-1',
+            'customer_name' => 'Test',
+            'customer_email' => 'test@example.com',
+            'customer_phone' => '+919876543210',
+            'shipping_address' => [],
+            'billing_address' => [],
+            'subtotal' => 500,
+            'grand_total' => 500,
+            'payment_status' => 'pending',
+            'order_status' => 'placed',
+        ]);
+
+        $res = $service->createOrder($order);
+        $this->assertFalse($res['success']);
+        $this->assertStringContainsString('mismatch', (string) ($res['error'] ?? ''));
+    }
+
+    public function test_create_order_handles_razorpay_authentication_failure_safely_and_allows_retry(): void
+    {
+        Http::fake([
+            'https://api.razorpay.com/v1/orders' => Http::sequence()
+                ->push(['error' => ['code' => 'BAD_REQUEST_ERROR', 'description' => 'Authentication failed']], 401)
+                ->push(['id' => 'order_rzp_retry_ok', 'amount' => 100000, 'currency' => 'INR'], 200),
+        ]);
+
+        // 1. First attempt fails authentication at Razorpay
+        $failResp = $this->actingAs($this->customer)
+            ->postJson(route('checkout.create-order'), $this->checkoutPayload());
+
+        $failResp->assertStatus(502)
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('message', 'Authentication failed');
+
+        $order = Order::where('order_number', $failResp->json('order_number'))->firstOrFail();
+        $this->assertSame('failed', $order->payment_status);
+        $this->assertNull($order->razorpay_order_id);
+        $this->assertNull($order->invoice);
+        $this->assertSame(10, $this->product->fresh()->stock_quantity);
+
+        // 2. Retry with same payload reuses the pending/failed order and succeeds
+        $retryResp = $this->actingAs($this->customer)
+            ->postJson(route('checkout.create-order'), $this->checkoutPayload());
+
+        $retryResp->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('order_number', $order->order_number)
+            ->assertJsonPath('razorpay_order_id', 'order_rzp_retry_ok');
+
+        $this->assertSame(1, Order::count());
     }
 }

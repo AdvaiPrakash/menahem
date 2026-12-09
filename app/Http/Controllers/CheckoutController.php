@@ -488,11 +488,6 @@ class CheckoutController extends Controller
             return $created;
         });
 
-        // Send New Order Placed email once to info@menahem.co
-        if ($createdNewOrder) {
-            $this->orderEmailService->sendNewOrderAdminNotification($order);
-        }
-
         if ($request->hasSession()) {
             $request->session()->put("checkout_orders.{$order->order_number}", true);
         }
@@ -521,10 +516,19 @@ class CheckoutController extends Controller
         }
 
         if (! $razorpayOrder['success']) {
+            $errorMsg = (string) ($razorpayOrder['error'] ?? 'Payment gateway could not initialize.');
+            $this->paymentCompletionService->markFailed($order, 'Payment initiation failed: '.$errorMsg);
+
             return response()->json([
                 'success' => false,
-                'message' => $razorpayOrder['error'] ?? 'Payment gateway could not initialize.',
-            ], 500);
+                'order_number' => $order->order_number,
+                'message' => $errorMsg,
+            ], 502);
+        }
+
+        // Send New Order Placed admin notification only after payment initiation succeeds
+        if ($createdNewOrder) {
+            $this->orderEmailService->sendNewOrderAdminNotification($order);
         }
 
         $isSimulated = (bool) ($razorpayOrder['simulated'] ?? false)
