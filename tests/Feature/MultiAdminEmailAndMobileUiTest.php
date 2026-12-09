@@ -53,7 +53,20 @@ class MultiAdminEmailAndMobileUiTest extends TestCase
         ]);
 
         $response->assertOk();
-        $order = Order::where('order_number', (string) $response->json('order_number'))->firstOrFail();
+        $orderNumber = (string) $response->json('order_number');
+        $razorpayOrderId = (string) $response->json('razorpay_order_id');
+        $order = Order::where('order_number', $orderNumber)->firstOrFail();
+
+        // No admin notification email before payment verification
+        Mail::assertNothingSent();
+
+        // Verify simulated payment -> admin notification sent once per configured recipient
+        $this->postJson(route('checkout.verify-payment'), [
+            'order_number' => $orderNumber,
+            'razorpay_order_id' => $razorpayOrderId,
+            'razorpay_payment_id' => 'pay_sim_multi_123',
+            'razorpay_signature' => 'simulated_valid_signature',
+        ])->assertOk()->assertJson(['success' => true]);
 
         Mail::assertSent(NewOrderNotificationMail::class, 3);
 
@@ -207,15 +220,10 @@ class MultiAdminEmailAndMobileUiTest extends TestCase
         $razorpayOrderId = (string) $createRes->json('razorpay_order_id');
         $order = Order::where('order_number', $orderNumber)->firstOrFail();
 
-        // 1. Admin notification sent to info@menahem.co.in
-        $sentAfterCreate = $transport->messages();
-        $this->assertCount(1, $sentAfterCreate);
-        $adminEmail = $sentAfterCreate[0]->getOriginalMessage();
-        $this->assertSame('info@menahem.co.in', $adminEmail->getTo()[0]->getAddress());
+        // 1. No admin notification email sent before payment verification
+        $this->assertCount(0, $transport->messages());
 
-        $transport->flush();
-
-        // 2. Customer completes simulated payment -> confirmation + PDF invoice email sent
+        // 2. Customer completes simulated payment -> admin notification + customer confirmation with PDF invoice email sent
         $this->postJson(route('checkout.verify-payment'), [
             'order_number' => $orderNumber,
             'razorpay_order_id' => $razorpayOrderId,
@@ -224,9 +232,15 @@ class MultiAdminEmailAndMobileUiTest extends TestCase
         ])->assertOk()->assertJson(['success' => true]);
 
         $sentAfterVerify = $transport->messages();
-        $this->assertCount(1, $sentAfterVerify);
-        $customerEmail = $sentAfterVerify[0]->getOriginalMessage();
-        $this->assertSame('ananya@example.com', $customerEmail->getTo()[0]->getAddress());
+        $this->assertCount(2, $sentAfterVerify);
+        $recipients = collect($sentAfterVerify)
+            ->map(fn ($msg) => $msg->getOriginalMessage()->getTo()[0]->getAddress())
+            ->all();
+        $this->assertContains('ananya@example.com', $recipients);
+        $this->assertContains('info@menahem.co.in', $recipients);
+        $customerEmail = collect($sentAfterVerify)
+            ->map(fn ($msg) => $msg->getOriginalMessage())
+            ->first(fn ($msg) => $msg->getTo()[0]->getAddress() === 'ananya@example.com');
         $this->assertSame('info@menahem.co.in', $customerEmail->getFrom()[0]->getAddress());
         $this->assertStringContainsString('Order Confirmed & Tax Invoice', (string) $customerEmail->getSubject());
         $attachments = $customerEmail->getAttachments();

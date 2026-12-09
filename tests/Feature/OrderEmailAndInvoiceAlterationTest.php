@@ -54,16 +54,28 @@ class OrderEmailAndInvoiceAlterationTest extends TestCase
         ])->assertOk();
 
         $orderNumber = (string) $createRes->json('order_number');
+        $razorpayOrderId = (string) $createRes->json('razorpay_order_id');
         $order = Order::where('order_number', $orderNumber)->firstOrFail();
+
+        // No admin email before payment verification
+        Mail::assertNothingSent();
+
+        // Customer completes payment -> 1 New Order email sent to admin
+        $this->postJson(route('checkout.verify-payment'), [
+            'order_number' => $orderNumber,
+            'razorpay_order_id' => $razorpayOrderId,
+            'razorpay_payment_id' => 'pay_sim_alter_1',
+            'razorpay_signature' => 'simulated_valid_signature',
+        ])->assertOk()->assertJson(['success' => true]);
 
         Mail::assertSent(NewOrderNotificationMail::class, function (NewOrderNotificationMail $mail) use ($order): bool {
             return $mail->hasTo('info@menahem.co.in') && $mail->order->id === $order->id;
         });
-        Mail::assertSentCount(1);
+        Mail::assertSent(NewOrderNotificationMail::class, 1);
 
-        // 2. Admin changes Payment Status from Pending to Paid -> NO duplicate New Order email
+        // 2. Admin saves without changing Order Status -> NO duplicate New Order email and NO status update email
         $this->actingAs($admin)->patch(route('admin.orders.status', $order), [
-            'order_status' => 'placed',
+            'order_status' => 'confirmed',
             'payment_status' => 'paid',
         ]);
 

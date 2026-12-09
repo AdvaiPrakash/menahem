@@ -78,6 +78,13 @@ class AdminNotificationService
         if (! $this->hasNotificationTables() || $order->isWalkIn()) {
             return null;
         }
+
+        // Do not notify Admin for unpaid online Razorpay orders until payment is verified
+        $method = strtolower(trim((string) ($order->payment_method ?? '')));
+        $isOnlineRazorpay = $method === '' || str_contains($method, 'razorpay') || str_contains($method, 'simulated');
+        if ($isOnlineRazorpay && ! $order->isPaid()) {
+            return null;
+        }
         $occurredAt = $order->created_at ?? Carbon::now();
         $formattedAmount = '₹'.number_format((float) $order->grand_total, 2);
         $orderStatusLabel = ucfirst((string) ($order->order_status ?: 'placed'));

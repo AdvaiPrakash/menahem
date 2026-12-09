@@ -16,6 +16,7 @@ class OrderPaymentCompletionService
         protected CustomerLeadService $leadService,
         protected InfluencerCommissionService $influencerCommissionService,
         protected RazorpayAccountingService $razorpayAccountingService,
+        protected OrderEmailService $orderEmailService,
     ) {}
 
     /**
@@ -74,6 +75,7 @@ class OrderPaymentCompletionService
             $this->stockService->deductStockForOrder($lockedOrder);
             $this->invoiceService->generateForOrder($lockedOrder);
             $this->leadService->recordLeadFromOrder($lockedOrder);
+            $this->orderEmailService->sendNewOrderAdminNotification($lockedOrder);
 
             return $lockedOrder->fresh();
         });

@@ -147,21 +147,12 @@ class AdminNotificationTest extends TestCase
             'payment_method' => 'Razorpay',
         ]);
 
-        // Order creation must notify immediately with accurate order & payment status
+        // Unpaid pending Razorpay order must NOT emit an admin notification before payment
         $createdResponse = $this->actingAs($viewer)
             ->getJson(route('admin.notifications.poll', ['after_id' => $cursorBefore]));
 
         $createdResponse->assertOk()
-            ->assertJsonCount(1, 'notifications')
-            ->assertJsonPath('notifications.0.type', 'order')
-            ->assertJsonPath('notifications.0.event_name', 'order.created')
-            ->assertJsonPath('notifications.0.key', "order_created:{$order->id}")
-            ->assertJsonPath('notifications.0.title', 'New Order Placed')
-            ->assertJsonPath('notifications.0.payload.order_number', 'ORD-20261124-TEST01')
-            ->assertJsonPath('notifications.0.payload.customer_name', 'Priya Patel')
-            ->assertJsonPath('notifications.0.payload.order_status', 'placed')
-            ->assertJsonPath('notifications.0.payload.payment_status', 'pending')
-            ->assertJsonPath('notifications.0.url', route('admin.orders.show', $order))
+            ->assertJsonCount(0, 'notifications')
             ->assertJsonPath('counts.pending_orders', 1);
 
         $cursorAfterCreate = (int) $createdResponse->json('cursor.after_id');

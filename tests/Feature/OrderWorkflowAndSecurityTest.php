@@ -130,12 +130,11 @@ class OrderWorkflowAndSecurityTest extends TestCase
         $this->assertSame(2, $order->items->first()->quantity);
         $this->assertSame(1000.0, $order->items->first()->unit_price);
 
-        // Admin received 1 New Order email & 1 in-app notification
-        $this->assertCount(1, $transport->messages());
+        // No admin email & no in-app notification before payment verification
+        $this->assertCount(0, $transport->messages());
         $this->actingAs($admin)->getJson(route('admin.notifications.poll', ['after_id' => $cursorBefore]))
             ->assertOk()
-            ->assertJsonCount(1, 'notifications')
-            ->assertJsonPath('notifications.0.event_name', 'order.created');
+            ->assertJsonCount(0, 'notifications');
 
         $transport->flush();
         $cursorAfterCreate = (int) AdminNotification::max('id');
@@ -168,10 +167,12 @@ class OrderWorkflowAndSecurityTest extends TestCase
         $this->assertSame(1, Invoice::where('order_id', $order->id)->count());
         $this->assertSame(1, Order::where('order_number', $orderNumber)->count());
 
-        // Customer confirmation + PDF invoice email sent exactly once
-        $this->assertCount(1, $transport->messages());
-        $customerMail = $transport->messages()[0]->getOriginalMessage();
-        $this->assertSame('devika@example.com', $customerMail->getTo()[0]->getAddress());
+        // Customer confirmation + PDF invoice email & Admin new-order email each sent exactly once
+        $this->assertCount(2, $transport->messages());
+        $customerMail = collect($transport->messages())
+            ->map(fn ($msg) => $msg->getOriginalMessage())
+            ->first(fn ($msg) => $msg->getTo()[0]->getAddress() === 'devika@example.com');
+        $this->assertNotNull($customerMail);
         $this->assertStringContainsString('Order Confirmed & Tax Invoice', (string) $customerMail->getSubject());
 
         // Admin panel displays simulated payment badge and accurate details

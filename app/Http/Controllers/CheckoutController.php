@@ -526,11 +526,6 @@ class CheckoutController extends Controller
             ], 502);
         }
 
-        // Send New Order Placed admin notification only after payment initiation succeeds
-        if ($createdNewOrder) {
-            $this->orderEmailService->sendNewOrderAdminNotification($order);
-        }
-
         $isSimulated = (bool) ($razorpayOrder['simulated'] ?? false)
             || str_starts_with((string) ($razorpayOrder['order_id'] ?? ''), 'order_sim_');
 

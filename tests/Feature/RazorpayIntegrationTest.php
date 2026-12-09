@@ -3,8 +3,10 @@
 namespace Tests\Feature;
 
 use App\Enums\UserRole;
+use App\Models\AdminNotification;
 use App\Models\Category;
 use App\Models\Coupon;
+use App\Models\EmailLog;
 use App\Models\Invoice;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -463,5 +465,76 @@ class RazorpayIntegrationTest extends TestCase
             ->assertJsonPath('razorpay_order_id', 'order_rzp_retry_ok');
 
         $this->assertSame(1, Order::count());
+    }
+
+    public function test_no_admin_notification_or_emails_before_payment_and_single_execution_after_verification(): void
+    {
+        Http::fake([
+            'https://api.razorpay.com/v1/orders' => Http::response([
+                'id' => 'order_rzp_strict_1',
+                'amount' => 100000,
+                'currency' => 'INR',
+            ], 200),
+            'https://api.razorpay.com/v1/payments/*' => Http::response([
+                'id' => 'pay_rzp_strict_1',
+                'method' => 'upi',
+                'fee' => 2360,
+                'tax' => 360,
+            ], 200),
+        ]);
+
+        // 1. Customer clicks Pay Now (leaves checkout / dismisses modal without paying)
+        $createRes = $this->actingAs($this->customer)
+            ->postJson(route('checkout.create-order'), $this->checkoutPayload())
+            ->assertOk()
+            ->assertJsonPath('razorpay_order_id', 'order_rzp_strict_1');
+
+        $order = Order::where('order_number', $createRes->json('order_number'))->firstOrFail();
+        $this->assertSame('pending', $order->payment_status);
+        $this->assertSame(10, $this->product->fresh()->stock_quantity);
+        $this->assertNull($order->invoice);
+        $this->assertSame(0, AdminNotification::count());
+        $this->assertSame(0, EmailLog::count());
+
+        // 2. Payment fails -> still 0 admin notifications, 0 emails, 0 invoices, stock untouched
+        $this->postJson(route('checkout.payment-failed'), [
+            'order_number' => $order->order_number,
+            'razorpay_order_id' => 'order_rzp_strict_1',
+            'error_description' => 'Card declined',
+        ])->assertOk();
+
+        $this->assertSame('failed', $order->fresh()->payment_status);
+        $this->assertSame(0, AdminNotification::count());
+        $this->assertSame(0, EmailLog::count());
+
+        // 3. Customer retries and payment succeeds + duplicate callback
+        $sig = hash_hmac('sha256', 'order_rzp_strict_1|pay_rzp_strict_1', 'rzp_test_secret_abcdef');
+        $verifyPayload = [
+            'order_number' => $order->order_number,
+            'razorpay_order_id' => 'order_rzp_strict_1',
+            'razorpay_payment_id' => 'pay_rzp_strict_1',
+            'razorpay_signature' => $sig,
+        ];
+
+        $this->postJson(route('checkout.verify-payment'), $verifyPayload)->assertOk();
+        $this->postJson(route('checkout.verify-payment'), $verifyPayload)->assertOk();
+
+        $order->refresh();
+        $this->assertSame('paid', $order->payment_status);
+        $this->assertSame('confirmed', $order->order_status);
+        $this->assertSame(9, $this->product->fresh()->stock_quantity);
+        $this->assertNotNull($order->invoice);
+        $this->assertSame(1, AdminNotification::where('subject_id', $order->id)->count());
+        $this->assertSame(1, EmailLog::where('email_type', 'order_new_admin')->count());
+        $this->assertSame(1, EmailLog::where('email_type', 'invoice')->count());
+
+        // 4. Admin updates order status -> no new admin notification or new-order email
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $this->actingAs($admin, 'admin')
+            ->patch(route('admin.orders.status', $order), ['order_status' => 'shipped'])
+            ->assertRedirect();
+
+        $this->assertSame(1, AdminNotification::where('subject_id', $order->id)->count());
+        $this->assertSame(1, EmailLog::where('email_type', 'order_new_admin')->count());
     }
 }
