@@ -17,7 +17,7 @@ class ClearanceSaleTest extends TestCase
 
         // Asserts presence of The Outlet section
         $response->assertSee('The Outlet');
-        $response->assertSee('The Outlet · Archival Edits');
+        $response->assertSee('Curated Offers');
 
         // Asserts specified percent off badges are displayed
         $response->assertSee('50% OFF');

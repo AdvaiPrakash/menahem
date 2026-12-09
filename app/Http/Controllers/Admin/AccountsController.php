@@ -9,11 +9,13 @@ use App\Models\RazorpayTransaction;
 use App\Services\OrderEmailService;
 use App\Services\RazorpayAccountingService;
 use App\Services\StockService;
+use App\Support\SimpleXlsxExporter;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
@@ -58,85 +60,89 @@ class AccountsController extends Controller
     }
 
     /**
-     * Export filtered accounts ledger as an Excel-compatible CSV file.
+     * Export filtered accounts ledger as a real Excel (.xlsx) workbook.
      */
-    public function exportExcel(Request $request): StreamedResponse
+    public function exportExcel(Request $request): Response
     {
         $orders = $this->buildFilteredQuery($request)
-            ->with('invoice')
+            ->with(['invoice', 'items'])
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->get();
 
-        $filename = 'menahem-accounts-'.Carbon::now()->format('Ymd-His').'.csv';
+        $headers = [
+            'Date',
+            'Order / Bill #',
+            'Invoice #',
+            'Customer Name',
+            'Phone',
+            'Email',
+            'Products',
+            'Payment Method',
+            'Split Breakdown',
+            'Subtotal (INR)',
+            'Discount (INR)',
+            'Taxable Value (INR)',
+            'CGST (INR)',
+            'SGST (INR)',
+            'IGST (INR)',
+            'Total GST (INR)',
+            'Shipping (INR)',
+            'Gateway Fee (INR)',
+            'Total Amount (INR)',
+            'Actual Paid (INR)',
+            'Order Status',
+            'Payment Status',
+        ];
 
-        return response()->streamDownload(function () use ($orders): void {
-            $handle = fopen('php://output', 'w');
-            if ($handle === false) {
-                return;
+        $rows = $orders->map(function (Order $order): array {
+            $splitText = '';
+            if (is_array($order->payment_details) && array_is_list($order->payment_details) && count($order->payment_details) > 0) {
+                $splitText = collect($order->payment_details)
+                    ->map(static fn (array $p): string => ($p['method'] ?? 'Payment').': '.number_format((float) ($p['amount'] ?? 0), 2))
+                    ->implode(' | ');
             }
 
-            // UTF-8 BOM for clean Excel opening
-            fwrite($handle, "\xEF\xBB\xBF");
+            $productsText = $order->items
+                ->map(static fn ($i): string => $i->product_name.' x'.$i->quantity)
+                ->implode(', ');
 
-            fputcsv($handle, [
-                'Date',
-                'Order / Bill #',
-                'Invoice #',
-                'Customer Name',
-                'Phone',
-                'Email',
-                'Payment Method',
-                'Split Breakdown',
-                'Subtotal (Incl. GST)',
-                'Discount',
-                'Taxable Value',
-                'CGST',
-                'SGST',
-                'IGST',
-                'Total GST',
-                'Shipping',
-                'Gateway Fee',
-                'Grand Total',
-                'Order Status',
-                'Payment Status',
-            ]);
+            $paidAmount = $order->payment_status === 'paid' && ! $order->isCancelled()
+                ? round((float) $order->grand_total, 2)
+                : 0.0;
 
-            foreach ($orders as $order) {
-                $splitText = '';
-                if (is_array($order->payment_details) && count($order->payment_details) > 0) {
-                    $splitText = collect($order->payment_details)
-                        ->map(static fn (array $p): string => ($p['method'] ?? 'Payment').': '.number_format((float) ($p['amount'] ?? 0), 2))
-                        ->implode(' | ');
-                }
+            return [
+                $order->created_at?->format('Y-m-d H:i') ?? '',
+                (string) $order->order_number,
+                (string) ($order->invoice?->invoice_number ?? ''),
+                (string) $order->customer_name,
+                (string) ($order->customer_phone ?? ''),
+                (string) ($order->customer_email ?? ''),
+                $productsText,
+                (string) ($order->payment_method ?: 'Razorpay'),
+                $splitText,
+                round((float) $order->subtotal, 2),
+                round((float) $order->discount_amount, 2),
+                round((float) $order->taxable_amount, 2),
+                round((float) $order->cgst_amount, 2),
+                round((float) $order->sgst_amount, 2),
+                round((float) $order->igst_amount, 2),
+                round((float) $order->total_tax, 2),
+                round((float) $order->shipping_fee, 2),
+                round((float) $order->gateway_fee, 2),
+                round((float) $order->grand_total, 2),
+                $paidAmount,
+                ucfirst((string) $order->order_status),
+                ucfirst((string) $order->payment_status),
+            ];
+        })->all();
 
-                fputcsv($handle, [
-                    $order->created_at?->format('Y-m-d H:i') ?? '',
-                    $order->order_number,
-                    $order->invoice?->invoice_number ?? '',
-                    $order->customer_name,
-                    $order->customer_phone,
-                    $order->customer_email,
-                    $order->payment_method ?: 'Razorpay',
-                    $splitText,
-                    number_format((float) $order->subtotal, 2, '.', ''),
-                    number_format((float) $order->discount_amount, 2, '.', ''),
-                    number_format((float) $order->taxable_amount, 2, '.', ''),
-                    number_format((float) $order->cgst_amount, 2, '.', ''),
-                    number_format((float) $order->sgst_amount, 2, '.', ''),
-                    number_format((float) $order->igst_amount, 2, '.', ''),
-                    number_format((float) $order->total_tax, 2, '.', ''),
-                    number_format((float) $order->shipping_fee, 2, '.', ''),
-                    number_format((float) $order->gateway_fee, 2, '.', ''),
-                    number_format((float) $order->grand_total, 2, '.', ''),
-                    ucfirst((string) $order->order_status),
-                    ucfirst((string) $order->payment_status),
-                ]);
-            }
+        $binary = SimpleXlsxExporter::build($headers, $rows, 'Accounts Ledger');
+        $filename = 'menahem-accounts-'.Carbon::now()->format('Ymd-His').'.xlsx';
 
-            fclose($handle);
-        }, $filename, [
-            'Content-Type' => 'text/csv; charset=UTF-8',
+        return response($binary, 200, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
         ]);
     }
 
@@ -288,7 +294,7 @@ class AccountsController extends Controller
             'payment_details',
         ]);
 
-        $active = $allOrders->where('order_status', '!=', 'cancelled');
+        $active = $allOrders->where('order_status', '!=', 'cancelled')->where('payment_status', 'paid');
         $cancelled = $allOrders->where('order_status', 'cancelled');
 
         $cashTotal = 0.0;
@@ -297,8 +303,11 @@ class AccountsController extends Controller
         $onlineTotal = 0.0;
 
         foreach ($active as $ord) {
-            if (is_array($ord->payment_details) && count($ord->payment_details) > 0) {
+            if (is_array($ord->payment_details) && array_is_list($ord->payment_details) && count($ord->payment_details) > 0) {
                 foreach ($ord->payment_details as $entry) {
+                    if (! is_array($entry)) {
+                        continue;
+                    }
                     $m = strtolower((string) ($entry['method'] ?? ''));
                     $amt = (float) ($entry['amount'] ?? 0);
                     if ($m === 'cash') {
@@ -316,9 +325,9 @@ class AccountsController extends Controller
                 $amt = (float) $ord->grand_total;
                 if ($m === 'cash') {
                     $cashTotal += $amt;
-                } elseif ($m === 'upi') {
+                } elseif (str_contains($m, 'upi')) {
                     $upiTotal += $amt;
-                } elseif ($m === 'card') {
+                } elseif (str_contains($m, 'card')) {
                     $cardTotal += $amt;
                 } else {
                     $onlineTotal += $amt;
@@ -611,6 +620,111 @@ class AccountsController extends Controller
      */
     public function razorpayCharges(Request $request): View
     {
+        $query = $this->buildRazorpayChargesQuery($request);
+
+        $allMatching = (clone $query)->get();
+        $summary = $this->computeRazorpayChargesSummary($allMatching);
+
+        $transactions = $query->paginate(20)->withQueryString();
+
+        return view('admin.accounts.razorpay-charges', [
+            'transactions' => $transactions,
+            'summary' => $summary,
+            'filters' => [
+                'from_date' => (string) $request->input('from_date', ''),
+                'to_date' => (string) $request->input('to_date', ''),
+                'reconciliation_status' => (string) $request->input('reconciliation_status', ''),
+                'search' => trim((string) $request->input('search', '')),
+            ],
+        ]);
+    }
+
+    /**
+     * Export filtered Razorpay gateway charges as a real Excel (.xlsx) file.
+     */
+    public function exportRazorpayChargesExcel(Request $request): Response
+    {
+        $transactions = $this->buildRazorpayChargesQuery($request)->get();
+        $summary = $this->computeRazorpayChargesSummary($transactions);
+
+        $headers = [
+            'Payment Date',
+            'Order ID',
+            'Razorpay Payment ID',
+            'Payment Amount (INR)',
+            'Razorpay Fee (INR)',
+            'GST on Fee (INR)',
+            'Total Gateway Charges (INR)',
+            'Settlement Adjustment (INR)',
+            'Net Settlement (INR)',
+            'Settlement Ref',
+            'Reconciliation Status',
+        ];
+
+        $rows = $transactions->map(static function (RazorpayTransaction $tx): array {
+            return [
+                $tx->payment_date?->format('Y-m-d H:i') ?? '',
+                $tx->order ? '#'.$tx->order->order_number : '—',
+                (string) ($tx->razorpay_payment_id ?? ''),
+                round((float) $tx->order_amount, 2),
+                round((float) $tx->gateway_fee, 2),
+                round((float) $tx->gateway_tax, 2),
+                round((float) $tx->total_deduction, 2),
+                round((float) $tx->settlement_adjustment, 2),
+                round((float) $tx->net_settlement_amount, 2),
+                (string) ($tx->settlement_id ?? ''),
+                ucfirst((string) $tx->reconciliation_status),
+            ];
+        })->all();
+
+        $rows[] = [
+            'TOTAL',
+            $transactions->count().' txn(s)',
+            '',
+            $summary['total_customer_payments'],
+            round((float) $transactions->sum('gateway_fee'), 2),
+            round((float) $transactions->sum('gateway_tax'), 2),
+            $summary['total_gateway_deductions'],
+            round((float) $transactions->sum('settlement_adjustment'), 2),
+            $summary['total_net_settlement'],
+            '',
+            '',
+        ];
+
+        $binary = SimpleXlsxExporter::build($headers, $rows, 'Razorpay Charges');
+        $filename = 'menahem-razorpay-charges-'.Carbon::now()->format('Ymd-His').'.xlsx';
+
+        return response($binary, 200, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+        ]);
+    }
+
+    /**
+     * Export filtered Razorpay gateway charges as a formatted A4 PDF report.
+     */
+    public function exportRazorpayChargesPdf(Request $request): Response
+    {
+        $transactions = $this->buildRazorpayChargesQuery($request)->get();
+        $summary = $this->computeRazorpayChargesSummary($transactions);
+
+        $pdf = Pdf::loadView('admin.accounts.razorpay-charges-pdf', [
+            'transactions' => $transactions,
+            'summary' => $summary,
+            'filters' => [
+                'from_date' => (string) $request->input('from_date', ''),
+                'to_date' => (string) $request->input('to_date', ''),
+                'reconciliation_status' => (string) $request->input('reconciliation_status', ''),
+                'search' => trim((string) $request->input('search', '')),
+            ],
+            'generatedAt' => Carbon::now(),
+        ])->setPaper('a4', 'landscape')->setOption('defaultFont', 'DejaVu Sans');
+
+        return $pdf->download('menahem-razorpay-charges-'.Carbon::now()->format('Ymd-His').'.pdf');
+    }
+
+    protected function buildRazorpayChargesQuery(Request $request): Builder
+    {
         $query = RazorpayTransaction::query()->with('order')->orderBy('payment_date', 'desc')->orderBy('id', 'desc');
 
         if ($fromDate = $request->input('from_date')) {
@@ -630,27 +744,24 @@ class AccountsController extends Controller
             });
         }
 
-        $allMatching = (clone $query)->get();
-        $summary = [
-            'total_customer_payments' => round((float) $allMatching->sum('order_amount'), 2),
-            'total_gateway_deductions' => round((float) $allMatching->where('reconciliation_status', 'reconciled')->sum('total_deduction'), 2),
-            'total_net_settlement' => round((float) $allMatching->sum('net_settlement_amount'), 2),
-            'pending_count' => $allMatching->where('reconciliation_status', 'pending')->count(),
-            'reconciled_count' => $allMatching->where('reconciliation_status', 'reconciled')->count(),
+        return $query;
+    }
+
+    /**
+     * @param  Collection<int, RazorpayTransaction>  $transactions
+     * @return array<string, int|float>
+     */
+    protected function computeRazorpayChargesSummary($transactions): array
+    {
+        return [
+            'total_customer_payments' => round((float) $transactions->sum('order_amount'), 2),
+            'total_gateway_fee' => round((float) $transactions->sum('gateway_fee'), 2),
+            'total_gateway_tax' => round((float) $transactions->sum('gateway_tax'), 2),
+            'total_gateway_deductions' => round((float) $transactions->where('reconciliation_status', 'reconciled')->sum('total_deduction'), 2),
+            'total_net_settlement' => round((float) $transactions->sum('net_settlement_amount'), 2),
+            'pending_count' => $transactions->where('reconciliation_status', 'pending')->count(),
+            'reconciled_count' => $transactions->where('reconciliation_status', 'reconciled')->count(),
         ];
-
-        $transactions = $query->paginate(20)->withQueryString();
-
-        return view('admin.accounts.razorpay-charges', [
-            'transactions' => $transactions,
-            'summary' => $summary,
-            'filters' => [
-                'from_date' => $fromDate,
-                'to_date' => $toDate,
-                'reconciliation_status' => $status,
-                'search' => $search,
-            ],
-        ]);
     }
 
     /**

@@ -60,7 +60,9 @@
                         <td class="label-cell">
                             <div class="brand">Menahem</div>
                             <div class="name">{{ \Illuminate\Support\Str::limit($product->name, 34) }}</div>
-                            <div>{!! $barcodeSvg !!}</div>
+                            <div style="text-align: center; margin: 2px 0;">
+                                <img src="{{ $barcodeDataUri }}" alt="Barcode {{ $barcodeValue }}" style="max-width: 100%; height: {{ $size === 'small' ? '30px' : ($size === 'large' ? '48px' : '38px') }}; display: inline-block;">
+                            </div>
                             <div class="code">{{ $barcodeValue }}</div>
                         </td>
                         @php $rendered++; @endphp

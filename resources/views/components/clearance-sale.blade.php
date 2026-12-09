@@ -18,7 +18,7 @@
                     <!-- Eyebrow Badge (Square-shaped rounded-md) -->
                     <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-neutral-100 text-[#2B3326] border border-neutral-200 text-xs font-bold uppercase tracking-wider mb-2.5 shadow-2xs">
                         <span class="text-[#74826B]">★</span>
-                        <span>{{ $sale['badge'] ?? 'The Outlet · Archival Edits' }}</span>
+                        <span>{{ $sale['badge'] ?? 'Curated Offers' }}</span>
                     </div>
 
                     <!-- Main Section Heading -->
@@ -51,7 +51,7 @@
                         $rating = $product['rating'] ?? 4.9;
                         $reviews = $product['reviews'] ?? 95;
                         $desc = $product['desc'] ?? '';
-                        $image = $product['image'] ?? '/images/products/bedsheet-set.webp';
+                        $image = $product['image'] ?? null;
                         $productUrl = route('products.show', $id);
                     @endphp
 
@@ -70,21 +70,23 @@
                                         </span>
                                     </div>
 
-                                    <!-- Scarcity / Clearance Tag (Bottom Right - avoids collision with discount badge) -->
+                                    <!-- Outlet Tag (Bottom Right - avoids collision with discount badge) -->
                                     <div class="absolute bottom-2 right-2 sm:bottom-2.5 sm:right-2.5 z-10 pointer-events-none">
                                         <span class="px-1.5 py-0.5 sm:px-2 sm:py-0.5 rounded-md text-[9px] sm:text-[10px] font-bold uppercase tracking-wider bg-white/95 text-[#74826B] border border-neutral-200 backdrop-blur-xs shadow-2xs">
-                                            Clearance
+                                            Outlet
                                         </span>
                                     </div>
 
-                                    <!-- Product Image -->
-                                    <img
-                                        src="{{ asset($image) }}"
-                                        alt="{{ $name }}"
-                                        loading="lazy"
-                                        class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                                        onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';"
-                                    />
+                                    @if(!empty($image))
+                                        <!-- Product Image -->
+                                        <img
+                                            src="{{ asset($image) }}"
+                                            alt="{{ $name }}"
+                                            loading="lazy"
+                                            class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                                            onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';"
+                                        />
+                                    @endif
 
                                     <!-- Fallback Icon -->
                                     <div style="display: none;" class="w-16 h-16 text-[#74826B] hidden items-center justify-center">

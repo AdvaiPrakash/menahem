@@ -190,6 +190,8 @@ Route::prefix('admin')->name('admin.')->middleware(['web', 'admin'])->group(func
     Route::get('/accounts/purchases/export-excel', [AdminAccountsController::class, 'exportPurchasesExcel'])->name('accounts.purchases.export-excel');
     Route::get('/accounts/purchases/export-pdf', [AdminAccountsController::class, 'exportPurchasesPdf'])->name('accounts.purchases.export-pdf');
     Route::get('/accounts/razorpay-charges', [AdminAccountsController::class, 'razorpayCharges'])->name('accounts.razorpay-charges');
+    Route::get('/accounts/razorpay-charges/export-excel', [AdminAccountsController::class, 'exportRazorpayChargesExcel'])->name('accounts.razorpay-charges.export-excel');
+    Route::get('/accounts/razorpay-charges/export-pdf', [AdminAccountsController::class, 'exportRazorpayChargesPdf'])->name('accounts.razorpay-charges.export-pdf');
     Route::post('/accounts/razorpay-charges/{transaction}/reconcile', [AdminAccountsController::class, 'reconcileRazorpayCharge'])->name('accounts.razorpay-charges.reconcile');
 
     // Module 1: Offer, Coupon & Clearance Sale Management

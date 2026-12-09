@@ -1,7 +1,7 @@
 @extends('admin.layouts.app')
 
-@section('title', 'Clearance Sale Management')
-@section('header_title', 'Clearance Sale Management')
+@section('title', 'Offers Management')
+@section('header_title', 'Offers Management')
 
 @section('content')
 <div class="space-y-6">
@@ -10,7 +10,7 @@
         <div class="p-5 border-b border-neutral-200 bg-neutral-50/70 flex flex-wrap items-center justify-between gap-3">
             <div>
                 <h2 class="text-xs font-bold uppercase tracking-wider text-neutral-900">
-                    Active Clearance Sale Products ({{ $clearanceItems->count() }})
+                    Active Offers ({{ $clearanceItems->count() }})
                 </h2>
                 <p class="text-[11px] text-neutral-500 mt-0.5">
                     Configure percentage or fixed discounts, display order, and independent Homepage / All Products visibility.
@@ -74,7 +74,7 @@
                             <label class="flex items-center gap-2 cursor-pointer">
                                 <input type="checkbox" name="show_on_homepage" value="1" {{ $item->show_on_homepage ? 'checked' : '' }}
                                        class="border-neutral-300 text-neutral-900 focus:ring-neutral-900">
-                                <span class="text-[11px] font-semibold text-neutral-800">Show in Homepage Clearance Sale</span>
+                                <span class="text-[11px] font-semibold text-neutral-800">Show in Homepage The Outlet</span>
                             </label>
                             <label class="flex items-center gap-2 cursor-pointer">
                                 <input type="checkbox" name="show_in_all_products" value="1" {{ $item->show_in_all_products ? 'checked' : '' }}
@@ -95,7 +95,7 @@
                     </form>
                             @if(auth()->user()->canEditContent())
                                 <form action="{{ route('admin.clearance.destroy', $item) }}" method="POST"
-                                      onsubmit="return confirm('Remove this product from Clearance Sale?');">
+                                      onsubmit="return confirm('Remove this product from Offers?');">
                                     @csrf
                                     @method('DELETE')
                                     <button type="submit"
@@ -109,7 +109,7 @@
                 @endif
             @empty
                 <div class="p-8 text-center text-xs text-neutral-400">
-                    No products selected for Clearance Sale yet. Use the catalog selector below to add products.
+                    No products selected for Offers yet. Use the catalog selector below to add products.
                 </div>
             @endforelse
         </div>
@@ -119,7 +119,7 @@
     <div class="bg-white border border-neutral-200 overflow-hidden">
         <div class="p-5 border-b border-neutral-200 bg-neutral-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-                <h2 class="text-xs font-bold uppercase tracking-wider text-neutral-900">Add Products to Clearance Sale</h2>
+                <h2 class="text-xs font-bold uppercase tracking-wider text-neutral-900">Add Products to Offers</h2>
                 <p class="text-[11px] text-neutral-500 mt-0.5">Search existing catalog products, select one or multiple, and apply a discount.</p>
             </div>
 
@@ -158,7 +158,7 @@
                 <div class="flex flex-col justify-center space-y-1.5">
                     <label class="flex items-center gap-2 cursor-pointer text-xs">
                         <input type="checkbox" name="show_on_homepage" value="1" checked class="border-neutral-300">
-                        <span class="font-semibold text-neutral-800">Show in Homepage Clearance Sale</span>
+                        <span class="font-semibold text-neutral-800">Show in Homepage The Outlet</span>
                     </label>
                     <label class="flex items-center gap-2 cursor-pointer text-xs">
                         <input type="checkbox" name="show_in_all_products" value="1" checked class="border-neutral-300">
@@ -170,7 +170,7 @@
                     @if(auth()->user()->canEditContent())
                         <button type="submit"
                                 class="w-full py-2.5 px-4 bg-neutral-900 hover:bg-black text-white text-xs font-bold uppercase tracking-wider cursor-pointer">
-                            Add Selected to Clearance
+                            Add Selected to Offers
                         </button>
                     @endif
                 </div>

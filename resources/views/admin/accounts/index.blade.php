@@ -178,8 +178,20 @@
                                 <span class="text-[11px] text-neutral-500">{{ $order->customer_phone }}</span>
                             </td>
                             <td class="py-3 px-4">
+                                @php
+                                    $isPaidOrder = $order->payment_status === 'paid' && ! $order->isCancelled();
+                                    $actualPaid = $isPaidOrder ? (float) $order->grand_total : 0.0;
+                                @endphp
                                 <span class="font-semibold text-neutral-900 block">{{ $order->payment_method ?: 'Razorpay' }}</span>
-                                @if(is_array($order->payment_details) && count($order->payment_details) > 1)
+                                <span class="text-[11px] font-bold {{ $isPaidOrder ? 'text-emerald-700' : 'text-neutral-500' }}">
+                                    Paid: ₹{{ number_format($actualPaid, 2) }}
+                                </span>
+                                @if(! $isPaidOrder)
+                                    <span class="inline-block ml-1 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider border {{ $order->payment_status === 'failed' ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-amber-50 text-amber-800 border-amber-200' }}">
+                                        {{ ucfirst((string) $order->payment_status) }}
+                                    </span>
+                                @endif
+                                @if(is_array($order->payment_details) && array_is_list($order->payment_details) && count($order->payment_details) > 1)
                                     <div class="text-[10px] text-neutral-500 mt-0.5 space-y-0.5">
                                         @foreach($order->payment_details as $pSplit)
                                             <div>{{ $pSplit['method'] ?? '' }}: ₹{{ number_format((float) ($pSplit['amount'] ?? 0), 2) }}</div>

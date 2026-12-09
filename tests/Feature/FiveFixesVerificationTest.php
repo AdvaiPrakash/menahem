@@ -25,7 +25,7 @@ class FiveFixesVerificationTest extends TestCase
         $response = $this->actingAs($admin)->get(route('admin.clearance.index'));
 
         $response->assertStatus(200);
-        $response->assertSee('Clearance Sale Management');
+        $response->assertSee('Offers Management');
         $this->assertTrue(Schema::hasTable('clearance_items'));
     }
 

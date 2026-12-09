@@ -348,11 +348,11 @@ return [
         ],
     ],
 
-    // Section: The Outlet (Clearance Sale)
+    // Section: The Outlet (Offers)
     'CLEARANCE_SALE' => [
-        'badge' => 'The Outlet · Archival Edits',
+        'badge' => 'Curated Offers',
         'heading' => 'The Outlet',
-        'subheading' => 'Archival markdowns on artisanal cotton bedsheets, blackout drapes, and cozy living essentials. Enjoy guaranteed savings up to 50% off while limited quantities last.',
+        'subheading' => 'Special offers on artisanal cotton bedsheets, blackout drapes, and cozy living essentials. Enjoy guaranteed savings up to 50% off while limited quantities last.',
         'view_all_label' => 'Explore The Outlet',
         'view_all_url' => '/products',
         'products' => [

@@ -4,10 +4,20 @@
 @section('header_title', 'Razorpay Payment Gateway Charges')
 
 @section('header_actions')
-    <a href="{{ route('admin.accounts.index') }}"
-       class="px-3.5 py-2 border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-800 text-xs font-bold uppercase tracking-wider">
-        &larr; Accounts Ledger
-    </a>
+    <div class="flex flex-wrap items-center gap-2">
+        <a href="{{ route('admin.accounts.razorpay-charges.export-excel', request()->query()) }}"
+           class="px-3.5 py-2 border border-emerald-700 bg-emerald-50 text-emerald-900 hover:bg-emerald-700 hover:text-white text-xs font-bold uppercase tracking-wider transition-colors">
+            Download Excel (.xlsx)
+        </a>
+        <a href="{{ route('admin.accounts.razorpay-charges.export-pdf', request()->query()) }}"
+           class="px-3.5 py-2 border border-rose-700 bg-rose-50 text-rose-900 hover:bg-rose-700 hover:text-white text-xs font-bold uppercase tracking-wider transition-colors">
+            Download PDF (.pdf)
+        </a>
+        <a href="{{ route('admin.accounts.index') }}"
+           class="px-3.5 py-2 border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-800 text-xs font-bold uppercase tracking-wider">
+            &larr; Accounts Ledger
+        </a>
+    </div>
 @endsection
 
 @section('content')

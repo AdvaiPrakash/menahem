@@ -20,6 +20,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -135,6 +136,7 @@ class ProductController extends Controller
             'image_file' => ['nullable', 'image', 'mimes:jpeg,jpg,png,webp,gif', 'mimetypes:image/jpeg,image/png,image/webp,image/gif', 'max:5120'],
             'gallery_files' => ['nullable', 'array', 'max:5'],
             'gallery_files.*' => ['image', 'mimes:jpeg,jpg,png,webp,gif', 'mimetypes:image/jpeg,image/png,image/webp,image/gif', 'max:5120'],
+            'primary_new_index' => ['nullable', 'integer', 'min:0', 'max:4'],
             'highlights' => ['nullable', 'array'],
             'highlights.*' => ['nullable', 'string', 'max:255'],
             'fabric_summary' => ['nullable', 'string', 'max:2000'],
@@ -177,14 +179,19 @@ class ProductController extends Controller
         }
 
         $gallery = $imagePath ? [$imagePath] : [];
+        $uploadedGallery = [];
         if ($request->hasFile('gallery_files')) {
             foreach ($request->file('gallery_files') as $file) {
                 $uploaded = $this->storeUploadedImage($file, $validated['name']);
+                $uploadedGallery[] = $uploaded;
                 if (! in_array($uploaded, $gallery, true) && count($gallery) < 5) {
                     $gallery[] = $uploaded;
                 }
             }
-            if (! $imagePath && $gallery !== []) {
+            $primaryNewIdx = $validated['primary_new_index'] ?? null;
+            if ($primaryNewIdx !== null && isset($uploadedGallery[(int) $primaryNewIdx])) {
+                $imagePath = $uploadedGallery[(int) $primaryNewIdx];
+            } elseif (! $imagePath && $gallery !== []) {
                 $imagePath = $gallery[0];
             }
         }
@@ -319,12 +326,14 @@ class ProductController extends Controller
             'image_file' => ['nullable', 'image', 'mimes:jpeg,jpg,png,webp,gif', 'mimetypes:image/jpeg,image/png,image/webp,image/gif', 'max:5120'],
             'gallery_files' => ['nullable', 'array', 'max:5'],
             'gallery_files.*' => ['image', 'mimes:jpeg,jpg,png,webp,gif', 'mimetypes:image/jpeg,image/png,image/webp,image/gif', 'max:5120'],
+            'primary_new_index' => ['nullable', 'integer', 'min:0', 'max:4'],
             'replace_gallery_files' => ['nullable', 'array'],
             'replace_gallery_files.*' => ['nullable', 'image', 'mimes:jpeg,jpg,png,webp,gif', 'mimetypes:image/jpeg,image/png,image/webp,image/gif', 'max:5120'],
             'remove_gallery' => ['nullable', 'array'],
             'remove_gallery.*' => ['string'],
             'gallery_order' => ['nullable', 'array'],
             'primary_image' => ['nullable', 'string', 'max:500'],
+            'primary_new_index' => ['nullable', 'integer', 'min:0', 'max:4'],
             'highlights' => ['nullable', 'array'],
             'highlights.*' => ['nullable', 'string', 'max:255'],
             'fabric_summary' => ['nullable', 'string', 'max:2000'],
@@ -403,13 +412,20 @@ class ProductController extends Controller
             }
         }
 
+        $uploadedGallery = [];
         if ($request->hasFile('gallery_files')) {
             foreach ($request->file('gallery_files') as $file) {
                 $uploaded = $this->storeUploadedImage($file, $validated['name']);
+                $uploadedGallery[] = $uploaded;
                 if (! in_array($uploaded, $gallery, true)) {
                     $gallery[] = $uploaded;
                 }
             }
+        }
+
+        $primaryNewIdx = $validated['primary_new_index'] ?? null;
+        if ($primaryNewIdx !== null && isset($uploadedGallery[(int) $primaryNewIdx])) {
+            $imagePath = $uploadedGallery[(int) $primaryNewIdx];
         }
 
         if ($imagePath && ! in_array($imagePath, $gallery, true)) {
@@ -587,16 +603,18 @@ class ProductController extends Controller
         $gapMm = max(1, min(15, (int) $request->query('gap', 3)));
 
         $barcodeSvg = Code128BarcodeSvg::render($barcodeValue, $size === 'small' ? 32 : ($size === 'large' ? 50 : 40));
+        $barcodeDataUri = 'data:image/svg+xml;base64,'.base64_encode($barcodeSvg);
 
         $pdf = Pdf::loadView('admin.products.barcode-pdf', [
             'product' => $product,
             'barcodeValue' => $barcodeValue,
             'barcodeSvg' => $barcodeSvg,
+            'barcodeDataUri' => $barcodeDataUri,
             'qty' => $qty,
             'size' => $size,
             'marginMm' => $marginMm,
             'gapMm' => $gapMm,
-        ])->setPaper('a4', 'portrait');
+        ])->setPaper('a4', 'portrait')->setOption('isHtml5ParserEnabled', true);
 
         $filename = 'barcode-'.($product->slug ?: $product->id).'-x'.$qty.'.pdf';
 

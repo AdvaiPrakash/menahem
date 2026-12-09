@@ -126,23 +126,7 @@
         <div class="toolbar-fields">
             <div class="field">
                 <label for="qty">Quantity</label>
-                <input id="qty" type="number" name="qty" min="1" max="500" value="{{ $qty }}" style="width: 78px;">
-            </div>
-            <div class="field">
-                <label for="size">Label Size</label>
-                <select id="size" name="size">
-                    <option value="small" @selected($size === 'small')>Small (38mm)</option>
-                    <option value="medium" @selected($size === 'medium')>Medium (48mm)</option>
-                    <option value="large" @selected($size === 'large')>Large (64mm)</option>
-                </select>
-            </div>
-            <div class="field">
-                <label for="margin">Margin (mm)</label>
-                <input id="margin" type="number" name="margin" min="0" max="15" value="{{ $marginMm }}" style="width: 72px;">
-            </div>
-            <div class="field">
-                <label for="gap">Spacing (mm)</label>
-                <input id="gap" type="number" name="gap" min="1" max="15" value="{{ $gapMm }}" style="width: 72px;">
+                <input id="qty" type="number" name="qty" min="1" max="500" value="{{ $qty }}" style="width: 90px;">
             </div>
             <button type="submit" class="btn btn-sec">Update Preview</button>
         </div>

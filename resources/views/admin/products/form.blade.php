@@ -231,51 +231,50 @@
         @php
             $existingImages = $isEdit ? $product->allImages() : [];
         @endphp
-        <div class="bg-white p-6 rounded-none border border-neutral-200 shadow-none space-y-6"
+        <div class="bg-white p-6 rounded-none border border-neutral-200 shadow-none space-y-5"
              x-data="{
                 maxImages: 5,
-                existingCount: {{ count($existingImages) }},
+                existingImages: @js($existingImages),
                 removedExisting: [],
-                hasPrimaryFile: false,
-                primaryUrl: @js(old('image', $product->image ?? '')),
+                primaryExisting: @js($isEdit ? ($product->image ?? '') : ''),
+                primaryNewIndex: null,
                 queuedFiles: [],
                 uploadError: '',
                 get activeExistingCount() {
-                    return Math.max(0, this.existingCount - this.removedExisting.length);
+                    return Math.max(0, this.existingImages.length - this.removedExisting.length);
                 },
                 get totalSelectedCount() {
-                    const urlOrPrimary = (!{{ $isEdit ? 'true' : 'false' }} && (this.hasPrimaryFile || (this.primaryUrl && this.primaryUrl.trim() !== ''))) ? 1 : ({{ $isEdit ? 'true' : 'false' }} && this.hasPrimaryFile ? 1 : 0);
-                    return this.activeExistingCount + urlOrPrimary + this.queuedFiles.length;
+                    return this.activeExistingCount + this.queuedFiles.length;
                 },
                 get remainingSlots() {
                     return Math.max(0, this.maxImages - this.totalSelectedCount);
                 },
-                toggleRemoveExisting(path, checked) {
-                    if (checked) {
-                        if (!this.removedExisting.includes(path)) this.removedExisting.push(path);
-                    } else {
+                isExistingRemoved(path) {
+                    return this.removedExisting.includes(path);
+                },
+                toggleRemoveExisting(path) {
+                    if (this.isExistingRemoved(path)) {
                         this.removedExisting = this.removedExisting.filter(p => p !== path);
+                    } else {
+                        this.removedExisting.push(path);
+                        if (this.primaryExisting === path) {
+                            const next = this.existingImages.find(p => !this.isExistingRemoved(p));
+                            this.primaryExisting = next || '';
+                            if (!next && this.queuedFiles.length > 0) {
+                                this.primaryNewIndex = 0;
+                            }
+                        }
                     }
                     this.uploadError = '';
                 },
-                handlePrimaryFileChange(event) {
-                    const file = event.target.files[0];
-                    this.uploadError = '';
-                    if (!file) {
-                        this.hasPrimaryFile = false;
-                        return;
-                    }
-                    if (!this.validateFile(file)) {
-                        event.target.value = '';
-                        this.hasPrimaryFile = false;
-                        return;
-                    }
-                    this.hasPrimaryFile = true;
-                    if (this.totalSelectedCount > this.maxImages) {
-                        this.uploadError = 'Maximum 5 images allowed per product. Remove an image to add another.';
-                        event.target.value = '';
-                        this.hasPrimaryFile = false;
-                    }
+                setPrimaryExisting(path) {
+                    if (this.isExistingRemoved(path)) return;
+                    this.primaryExisting = path;
+                    this.primaryNewIndex = null;
+                },
+                setPrimaryNew(idx) {
+                    this.primaryNewIndex = idx;
+                    this.primaryExisting = '';
                 },
                 handleGallerySelect(event) {
                     const files = Array.from(event.target.files || []);
@@ -300,6 +299,9 @@
                             sizeLabel: this.formatSize(file.size),
                             preview: URL.createObjectURL(file)
                         });
+                        if (this.primaryExisting === '' && this.primaryNewIndex === null) {
+                            this.primaryNewIndex = 0;
+                        }
                     }
                     event.target.value = '';
                     this.syncInputFiles();
@@ -310,6 +312,17 @@
                         URL.revokeObjectURL(item.preview);
                     }
                     this.queuedFiles.splice(index, 1);
+                    if (this.primaryNewIndex === index) {
+                        const firstExisting = this.existingImages.find(p => !this.isExistingRemoved(p));
+                        if (firstExisting) {
+                            this.primaryExisting = firstExisting;
+                            this.primaryNewIndex = null;
+                        } else {
+                            this.primaryNewIndex = this.queuedFiles.length > 0 ? 0 : null;
+                        }
+                    } else if (this.primaryNewIndex !== null && this.primaryNewIndex > index) {
+                        this.primaryNewIndex -= 1;
+                    }
                     this.uploadError = '';
                     this.syncInputFiles();
                 },
@@ -340,63 +353,96 @@
                 }
              }">
             <div class="flex items-center justify-between border-b border-neutral-200 pb-3">
-                <h2 class="text-sm font-bold uppercase tracking-wider text-neutral-500">Media &amp; Product Gallery</h2>
+                <div>
+                    <h2 class="text-sm font-bold uppercase tracking-wider text-neutral-500">Product Image Gallery</h2>
+                    <p class="text-[11px] text-neutral-400 mt-0.5">Upload up to 5 images and choose any image as Primary.</p>
+                </div>
                 <span class="text-xs font-semibold px-2.5 py-1 border border-neutral-200 bg-neutral-50 text-neutral-700"
                       x-text="totalSelectedCount + ' / ' + maxImages + ' Images'"></span>
             </div>
 
             <div x-show="uploadError" x-cloak class="p-3 border border-rose-200 bg-rose-50 text-rose-700 text-xs font-semibold" x-text="uploadError"></div>
-            
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
+
+            <input type="hidden" name="primary_image" :value="primaryExisting">
+            <input type="hidden" name="primary_new_index" :value="primaryNewIndex !== null ? primaryNewIndex : ''">
+
+            <!-- Unified Upload Control -->
+            <div class="p-4 border border-dashed border-neutral-300 bg-neutral-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                    <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1.5">Primary Image Asset URL / Path</label>
-                    <input type="text" name="image" x-model="primaryUrl"
-                           class="w-full px-4 py-2.5 rounded-none border border-neutral-300 text-sm focus:outline-none focus:border-neutral-900 bg-white"
-                           placeholder="/images/products/bedsheet-set.webp">
-                    <p class="text-xs text-neutral-400 mt-1">Direct public URL or local asset path</p>
-                    
-                    <div class="mt-4">
-                        <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1.5">Or Upload New Primary Image</label>
-                        <input type="file" name="image_file" accept="image/jpeg,image/png,image/webp,image/gif"
-                               @change="handlePrimaryFileChange($event)"
-                               class="w-full text-xs text-neutral-500 file:mr-4 file:py-2 file:px-4 file:rounded-none file:border file:border-neutral-300 file:text-xs file:font-semibold file:bg-neutral-900 file:text-white hover:file:bg-black">
-                    </div>
-
-                    <div class="mt-4">
-                        <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1.5">
-                            Add Gallery Images (Up to 5 Total)
-                        </label>
-                        <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple
-                               :disabled="remainingSlots === 0"
-                               @change="handleGallerySelect($event)"
-                               class="w-full text-xs text-neutral-500 file:mr-4 file:py-2 file:px-4 file:rounded-none file:border file:border-neutral-300 file:text-xs file:font-semibold file:bg-neutral-900 file:text-white hover:file:bg-black disabled:opacity-50">
-                        <input type="file" name="gallery_files[]" multiple x-ref="gallerySubmitInput" class="hidden">
-                        <p class="text-[11px] text-neutral-400 mt-1">
-                            Select multiple images together or add them one by one (JPG, PNG, WebP, GIF, max 5MB each, max 5 images).
-                        </p>
-                    </div>
+                    <label class="block text-xs font-bold uppercase tracking-wider text-neutral-800">
+                        Select Product Images (<span x-text="remainingSlots"></span> slot<span x-show="remainingSlots !== 1">s</span> remaining)
+                    </label>
+                    <p class="text-[11px] text-neutral-500 mt-0.5">
+                        JPG, PNG, WebP, GIF • Max 5MB each • Maximum 5 images total
+                    </p>
                 </div>
-
-                @if($product->image)
-                <div class="p-3 bg-neutral-50 rounded-none border border-neutral-200 text-center">
-                    <p class="text-xs font-semibold text-neutral-500 mb-2">Current Primary Image</p>
-                    <img src="{{ $product->image }}" alt="Current Image" class="w-32 h-32 object-cover rounded-none mx-auto border border-neutral-300">
+                <div>
+                    <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple
+                           :disabled="remainingSlots === 0"
+                           @change="handleGallerySelect($event)"
+                           class="text-xs text-neutral-600 file:mr-3 file:py-2 file:px-4 file:rounded-none file:border file:border-neutral-900 file:text-xs file:font-bold file:uppercase file:bg-neutral-900 file:text-white hover:file:bg-black disabled:opacity-50 cursor-pointer">
+                    <input type="file" name="gallery_files[]" multiple x-ref="gallerySubmitInput" class="hidden">
                 </div>
-                @endif
             </div>
 
-            <!-- Live Previews of Newly Queued Images -->
-            <div x-show="queuedFiles.length > 0" x-cloak class="pt-4 border-t border-neutral-200 space-y-3">
-                <p class="text-xs font-bold uppercase tracking-wider text-neutral-700">
-                    Selected Images Ready to Upload (<span x-text="queuedFiles.length"></span>)
-                </p>
-                <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-                    <template x-for="(item, idx) in queuedFiles" :key="item.id">
-                        <div class="p-2 border border-neutral-200 bg-neutral-50 space-y-2 relative">
-                            <div class="aspect-square bg-white border border-neutral-200 overflow-hidden flex items-center justify-center">
-                                <img :src="item.preview" :alt="item.name" class="w-full h-full object-cover">
+            <!-- Unified 5-Slot Gallery Grid (Existing + Newly Queued) -->
+            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3" x-show="existingImages.length > 0 || queuedFiles.length > 0" x-cloak>
+                @foreach($existingImages as $idx => $imgPath)
+                    <div class="p-2.5 border bg-neutral-50 space-y-2 relative"
+                         :class="isExistingRemoved('{{ $imgPath }}') ? 'opacity-45 border-rose-300' : (primaryExisting === '{{ $imgPath }}' ? 'border-neutral-900 ring-1 ring-neutral-900' : 'border-neutral-200')">
+                        <div class="aspect-square bg-white border border-neutral-200 overflow-hidden flex items-center justify-center relative">
+                            <img src="{{ $imgPath }}" alt="Product image {{ $idx + 1 }}" class="w-full h-full object-cover">
+                            <span x-show="primaryExisting === '{{ $imgPath }}' && !isExistingRemoved('{{ $imgPath }}')"
+                                  class="absolute top-1.5 left-1.5 px-1.5 py-0.5 bg-neutral-900 text-white text-[9px] font-bold uppercase tracking-wider">
+                                Primary
+                            </span>
+                        </div>
+
+                        <input type="checkbox" name="remove_gallery[]" value="{{ $imgPath }}" :checked="isExistingRemoved('{{ $imgPath }}')" class="hidden">
+
+                        <div class="flex flex-col gap-1.5">
+                            <button type="button"
+                                    x-show="primaryExisting !== '{{ $imgPath }}' && !isExistingRemoved('{{ $imgPath }}')"
+                                    @click="setPrimaryExisting('{{ $imgPath }}')"
+                                    class="w-full py-1 px-2 border border-neutral-900 bg-white hover:bg-neutral-900 hover:text-white text-neutral-900 text-[10px] font-bold uppercase tracking-wider cursor-pointer transition-colors">
+                                Set as Primary
+                            </button>
+                            <div class="flex items-center justify-between text-[10px]">
+                                <label class="inline-flex items-center gap-1 text-neutral-500">
+                                    <span>#</span>
+                                    <input type="number" min="0" name="gallery_order[{{ $imgPath }}]" value="{{ $idx }}"
+                                           class="w-10 px-1 py-0.5 text-[10px] border border-neutral-300 bg-white">
+                                </label>
+                                <button type="button"
+                                        @click="toggleRemoveExisting('{{ $imgPath }}')"
+                                        class="text-rose-700 font-bold hover:underline cursor-pointer"
+                                        x-text="isExistingRemoved('{{ $imgPath }}') ? 'Undo' : 'Remove'"></button>
                             </div>
-                            <div class="text-[10px] text-neutral-600 truncate" x-text="item.name"></div>
+                            <input type="file" name="replace_gallery_files[{{ $idx }}]" accept="image/*"
+                                   title="Replace this image"
+                                   class="w-full text-[9px] text-neutral-500">
+                        </div>
+                    </div>
+                @endforeach
+
+                <template x-for="(item, idx) in queuedFiles" :key="item.id">
+                    <div class="p-2.5 border bg-neutral-50 space-y-2 relative"
+                         :class="primaryNewIndex === idx ? 'border-neutral-900 ring-1 ring-neutral-900' : 'border-neutral-200'">
+                        <div class="aspect-square bg-white border border-neutral-200 overflow-hidden flex items-center justify-center relative">
+                            <img :src="item.preview" :alt="item.name" class="w-full h-full object-cover">
+                            <span x-show="primaryNewIndex === idx"
+                                  class="absolute top-1.5 left-1.5 px-1.5 py-0.5 bg-neutral-900 text-white text-[9px] font-bold uppercase tracking-wider">
+                                Primary
+                            </span>
+                        </div>
+                        <div class="text-[10px] text-neutral-600 truncate" x-text="item.name"></div>
+                        <div class="flex flex-col gap-1.5">
+                            <button type="button"
+                                    x-show="primaryNewIndex !== idx"
+                                    @click="setPrimaryNew(idx)"
+                                    class="w-full py-1 px-2 border border-neutral-900 bg-white hover:bg-neutral-900 hover:text-white text-neutral-900 text-[10px] font-bold uppercase tracking-wider cursor-pointer transition-colors">
+                                Set as Primary
+                            </button>
                             <div class="flex items-center justify-between text-[10px]">
                                 <span class="text-neutral-400" x-text="item.sizeLabel"></span>
                                 <button type="button" @click="removeQueuedFile(idx)"
@@ -405,55 +451,9 @@
                                 </button>
                             </div>
                         </div>
-                    </template>
-                </div>
-            </div>
-
-            @if(!empty($existingImages))
-                <div class="pt-4 border-t border-neutral-200 space-y-3">
-                    <p class="text-xs font-bold uppercase tracking-wider text-neutral-700">
-                        Manage Uploaded Gallery Images ({{ count($existingImages) }})
-                    </p>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                        @foreach($existingImages as $idx => $imgPath)
-                            <div class="p-3 border border-neutral-200 bg-neutral-50 space-y-2.5">
-                                <div class="aspect-[4/3] bg-white border border-neutral-200 overflow-hidden flex items-center justify-center">
-                                    <img src="{{ $imgPath }}" alt="Product image {{ $idx + 1 }}" class="w-full h-full object-contain">
-                                </div>
-
-                                <div class="flex items-center justify-between text-xs">
-                                    <label class="inline-flex items-center gap-1.5 font-semibold text-neutral-800 cursor-pointer">
-                                        <input type="radio" name="primary_image" value="{{ $imgPath }}"
-                                               {{ ($product->image === $imgPath) ? 'checked' : '' }}
-                                               class="text-neutral-900 focus:ring-neutral-900">
-                                        <span>Primary</span>
-                                    </label>
-
-                                    <label class="inline-flex items-center gap-1.5 text-rose-700 font-semibold cursor-pointer">
-                                        <input type="checkbox" name="remove_gallery[]" value="{{ $imgPath }}"
-                                               @change="toggleRemoveExisting('{{ $imgPath }}', $event.target.checked)"
-                                               class="border-rose-300 text-rose-700">
-                                        <span>Remove</span>
-                                    </label>
-                                </div>
-
-                                <div class="grid grid-cols-2 gap-2 items-center">
-                                    <div>
-                                        <label class="block text-[10px] font-bold uppercase text-neutral-500">Order</label>
-                                        <input type="number" min="0" name="gallery_order[{{ $imgPath }}]" value="{{ $idx }}"
-                                               class="w-full px-2 py-1 text-xs border border-neutral-300 bg-white">
-                                    </div>
-                                    <div>
-                                        <label class="block text-[10px] font-bold uppercase text-neutral-500">Replace</label>
-                                        <input type="file" name="replace_gallery_files[{{ $idx }}]" accept="image/*"
-                                               class="w-full text-[10px] text-neutral-500">
-                                    </div>
-                                </div>
-                            </div>
-                        @endforeach
                     </div>
-                </div>
-            @endif
+                </template>
+            </div>
 
             <div>
                 <label class="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1.5">Detailed Description</label>

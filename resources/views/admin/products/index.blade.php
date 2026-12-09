@@ -314,42 +314,18 @@
                 <p class="font-mono text-xs font-bold tracking-wider text-neutral-800" x-text="barcodeCode"></p>
             </div>
 
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div class="col-span-2 sm:col-span-1">
-                    <label class="block text-[10px] font-bold uppercase tracking-wider text-neutral-600 mb-1">Quantity</label>
-                    <input type="number" min="1" max="500" x-model.number="barcodeQty"
-                           class="w-full px-2.5 py-2 border border-neutral-300 text-xs font-bold text-neutral-900">
-                </div>
-                <div class="col-span-2 sm:col-span-1">
-                    <label class="block text-[10px] font-bold uppercase tracking-wider text-neutral-600 mb-1">Label Size</label>
-                    <select x-model="barcodeSize" class="w-full px-2 py-2 border border-neutral-300 text-xs text-neutral-900">
-                        <option value="small">Small</option>
-                        <option value="medium">Medium</option>
-                        <option value="large">Large</option>
-                    </select>
-                </div>
-                <div>
-                    <label class="block text-[10px] font-bold uppercase tracking-wider text-neutral-600 mb-1">Margin (mm)</label>
-                    <input type="number" min="0" max="15" x-model.number="barcodeMargin"
-                           class="w-full px-2.5 py-2 border border-neutral-300 text-xs text-neutral-900">
-                </div>
-                <div>
-                    <label class="block text-[10px] font-bold uppercase tracking-wider text-neutral-600 mb-1">Spacing (mm)</label>
-                    <input type="number" min="1" max="15" x-model.number="barcodeGap"
-                           class="w-full px-2.5 py-2 border border-neutral-300 text-xs text-neutral-900">
-                </div>
+            <div>
+                <label class="block text-[10px] font-bold uppercase tracking-wider text-neutral-600 mb-1">Quantity</label>
+                <input type="number" min="1" max="500" x-model.number="barcodeQty"
+                       class="w-full px-3 py-2 border border-neutral-300 text-sm font-bold text-neutral-900">
             </div>
 
             <div class="flex items-center justify-end gap-2 pt-2 border-t border-neutral-200">
                 <button type="button" @click="barcodeModalOpen = false" class="px-3 py-2 border border-neutral-300 text-xs font-semibold text-neutral-700 cursor-pointer">
                     Close
                 </button>
-                <a :href="barcodePdfUrl()"
-                   class="px-3.5 py-2 border border-neutral-900 bg-white hover:bg-neutral-100 text-neutral-900 text-xs font-bold uppercase cursor-pointer">
-                    Download PDF
-                </a>
                 <a :href="barcodePrintUrl()" target="_blank"
-                   class="px-3.5 py-2 bg-neutral-900 hover:bg-black text-white text-xs font-bold uppercase cursor-pointer">
+                   class="px-4 py-2 bg-neutral-900 hover:bg-black text-white text-xs font-bold uppercase cursor-pointer">
                     Print (<span x-text="Math.max(1, Math.min(500, Number(barcodeQty) || 1))"></span>)
                 </a>
             </div>

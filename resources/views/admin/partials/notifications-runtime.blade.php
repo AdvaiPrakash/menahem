@@ -673,7 +673,12 @@
                         recentNotifications = [item, ...recentNotifications.filter((n) => Number(n.id) !== Number(item.id))].slice(0, 15);
                     }
                     showToast(item);
-                    enqueueAudio(item.id, item.type);
+                    const isUnpaidPendingOrder = item.type === 'order'
+                        && item.event_name === 'order.created'
+                        && ['pending', 'failed'].includes(String(item.payload?.payment_status || '').toLowerCase());
+                    if (!isUnpaidPendingOrder) {
+                        enqueueAudio(item.id, item.type);
+                    }
                 });
             }
 

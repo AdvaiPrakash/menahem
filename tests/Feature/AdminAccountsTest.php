@@ -62,13 +62,11 @@ class AdminAccountsTest extends TestCase
             'payment_method' => 'Split',
         ]))->assertOk()->assertSee($order->order_number);
 
-        // Excel (CSV) export downloads cleanly
+        // Excel (.xlsx) export downloads cleanly as a real XLSX workbook
         $excel = $this->actingAs($admin)->get(route('admin.accounts.export-excel'));
         $excel->assertOk();
-        $this->assertStringContainsString('text/csv', (string) $excel->headers->get('content-type'));
-        $csvContent = $excel->streamedContent();
-        $this->assertStringContainsString($order->order_number, $csvContent);
-        $this->assertStringContainsString('Kiran Joshi', $csvContent);
+        $this->assertStringContainsString('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', (string) $excel->headers->get('content-type'));
+        $this->assertStringStartsWith('PK', $excel->getContent());
 
         // PDF export downloads cleanly
         $pdf = $this->actingAs($admin)->get(route('admin.accounts.export-pdf'));

@@ -221,11 +221,20 @@ class AdminBatchFiveImprovementsTest extends TestCase
             ->assertOk()
             ->assertHeader('content-type', 'application/pdf');
 
-        $csvRes = $this->actingAs($admin)->get(route('admin.accounts.export-excel', ['billing_type' => 'manual_order']))
+        $xlsxRes = $this->actingAs($admin)->get(route('admin.accounts.export-excel', ['billing_type' => 'manual_order']))
             ->assertOk();
-        $csv = $csvRes->streamedContent();
-        $this->assertStringContainsString($manualOrder->order_number, $csv);
-        $this->assertStringNotContainsString($walkInOrder->order_number, $csv);
+        $this->assertStringContainsString('spreadsheetml.sheet', (string) $xlsxRes->headers->get('content-type'));
+        $this->assertStringStartsWith('PK', $xlsxRes->getContent());
+
+        $tmpXlsx = tempnam(sys_get_temp_dir(), 'xlsx_test_');
+        file_put_contents($tmpXlsx, $xlsxRes->getContent());
+        $zip = new \ZipArchive;
+        $this->assertTrue($zip->open($tmpXlsx) === true);
+        $sheetXml = (string) ($zip->getFromName('xl/worksheets/sheet1.xml').$zip->getFromName('xl/sharedStrings.xml'));
+        $zip->close();
+        @unlink($tmpXlsx);
+        $this->assertStringContainsString($manualOrder->order_number, $sheetXml);
+        $this->assertStringNotContainsString($walkInOrder->order_number, $sheetXml);
     }
 
     public function test_issue_5_visitor_analytics_tracks_sessions_anonymizes_ip_and_blocks_non_admins(): void

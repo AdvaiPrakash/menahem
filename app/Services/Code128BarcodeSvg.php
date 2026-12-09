@@ -72,9 +72,10 @@ class Code128BarcodeSvg
         $totalWidth = $x + $quietZone;
 
         return sprintf(
-            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %.2f %d" width="100%%" height="%d" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Barcode %s">%s</svg>',
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %.2f %d" width="%.2f" height="%d" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Barcode %s">%s</svg>',
             $totalWidth,
             $height,
+            $totalWidth,
             $height,
             htmlspecialchars($sanitized, ENT_QUOTES, 'UTF-8'),
             implode('', $rects)
