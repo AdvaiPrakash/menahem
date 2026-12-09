@@ -2,6 +2,7 @@ import Lenis from 'lenis';
 import Alpine from 'alpinejs';
 import { initHeroCarousel } from './hero-carousel.js';
 import { initMagicSparkles } from './magic-sparkle.js';
+import { initFormValidation } from './form-validator.js';
 
 window.Alpine = Alpine;
 Alpine.start();
@@ -112,22 +113,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }, { passive: true });
     }
 
-    // 4. Mobile Menu Drawer
-    const mobileMenuBtn = document.getElementById('mobile-menu-btn');
-    const mobileMenuDrawer = document.getElementById('mobile-menu-drawer');
-    const mobileMenuClose = document.getElementById('mobile-menu-close');
-
-    if (mobileMenuBtn && mobileMenuDrawer) {
-        mobileMenuBtn.addEventListener('click', () => {
-            mobileMenuDrawer.classList.toggle('hidden');
-        });
-    }
-
-    if (mobileMenuClose && mobileMenuDrawer) {
-        mobileMenuClose.addEventListener('click', () => {
-            mobileMenuDrawer.classList.add('hidden');
-        });
-    }
+    // 4. Mobile Menu Drawer is managed exclusively by Alpine.js in navbar.blade.php
+    // (Removed duplicate .hidden class toggle that conflicted with Alpine x-show="mobileMenuOpen")
 
     // 5. Live Countdown Timer
     const daysEl = document.getElementById('timer-days');
@@ -158,6 +145,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // 7. Magic Sparkle Text Effect
     initMagicSparkles();
+
+    // 8. Unified Form Validation & Phone Protection
+    initFormValidation();
 
     // Expose lenis instance globally if needed
     window.Menahem = {

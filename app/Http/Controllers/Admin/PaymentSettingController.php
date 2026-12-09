@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Setting;
+use App\Rules\PhoneNumber;
+use App\Support\PhoneNumberNormalizer;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -54,10 +56,13 @@ class PaymentSettingController extends Controller
             'seller_address' => ['required', 'string'],
             'seller_state' => ['required', 'string', 'max:100'],
             'seller_state_code' => ['required', 'string', 'max:5'],
-            'seller_phone' => ['required', 'string', 'max:30'],
+            'seller_phone' => ['required', 'string', 'max:30', new PhoneNumber],
             'seller_email' => ['required', 'email', 'max:100'],
             'order_notification_emails' => ['nullable', 'string', 'max:500'],
         ]);
+
+        $validated['seller_phone'] = PhoneNumberNormalizer::normalize($validated['seller_phone'])
+            ?? trim((string) $validated['seller_phone']);
 
         foreach ($validated as $key => $value) {
             Setting::set($key, $value ?? '', 'payment');

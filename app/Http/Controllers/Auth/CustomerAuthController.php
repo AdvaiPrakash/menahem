@@ -8,11 +8,13 @@ use App\Mail\CustomerSignupOtpMail;
 use App\Models\AdminNotification;
 use App\Models\Setting;
 use App\Models\User;
+use App\Rules\PhoneNumber;
 use App\Services\CartService;
 use App\Services\CustomerLeadService;
 use App\Services\EmailDispatchService;
 use App\Services\EmailErrorSanitizer;
 use App\Services\InquiryReplyService;
+use App\Support\PhoneNumberNormalizer;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -23,11 +25,16 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 
 class CustomerAuthController extends Controller
 {
+    public const MAX_LOGIN_ATTEMPTS = 5;
+
+    public const LOGIN_DECAY_SECONDS = 300;
+
     public const OTP_TTL_MINUTES = 10;
 
     public const OTP_MAX_ATTEMPTS = 5;
@@ -78,6 +85,15 @@ class CustomerAuthController extends Controller
 
         $identifier = strtolower(trim($credentials['email']));
         $remember = $request->boolean('remember');
+        $throttleKey = 'customer-login:'.$identifier.'|'.$request->ip();
+
+        if (RateLimiter::tooManyAttempts($throttleKey, self::MAX_LOGIN_ATTEMPTS)) {
+            $seconds = RateLimiter::availableIn($throttleKey);
+
+            return back()->withErrors([
+                'email' => "Too many login attempts. Please try again in {$seconds} seconds.",
+            ])->withInput($request->except('password'));
+        }
 
         $user = User::whereRaw('LOWER(email) = ?', [$identifier])
             ->orWhere(function ($query) use ($identifier): void {
@@ -88,10 +104,14 @@ class CustomerAuthController extends Controller
 
         if ($user && Hash::check($credentials['password'], (string) $user->password)) {
             if (! $user->isCustomer()) {
+                RateLimiter::hit($throttleKey, self::LOGIN_DECAY_SECONDS);
+
                 return back()->withErrors([
                     'email' => 'Please use the administration portal to sign in.',
                 ])->withInput($request->except('password'));
             }
+
+            RateLimiter::clear($throttleKey);
 
             Auth::guard('web')->login($user, $remember);
             $request->session()->regenerate();
@@ -111,6 +131,8 @@ class CustomerAuthController extends Controller
                 ->with('success', "Welcome back, {$user->name}!");
         }
 
+        RateLimiter::hit($throttleKey, self::LOGIN_DECAY_SECONDS);
+
         return back()->withErrors([
             'email' => 'The provided credentials do not match our customer records.',
         ])->withInput($request->except('password'));
@@ -124,7 +146,7 @@ class CustomerAuthController extends Controller
         $validated = $request->validate([
             'name' => ['nullable', 'string', 'max:255'],
             'email' => ['required', 'string', 'email', 'max:255'],
-            'phone' => ['nullable', 'string', 'max:30'],
+            'phone' => ['nullable', 'string', 'max:30', new PhoneNumber],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
         ]);
 
@@ -147,7 +169,7 @@ class CustomerAuthController extends Controller
         $pendingData = [
             'name' => $derivedName,
             'email' => $email,
-            'phone' => ! empty($validated['phone']) ? trim((string) $validated['phone']) : null,
+            'phone' => ! empty($validated['phone']) ? (PhoneNumberNormalizer::normalize($validated['phone']) ?? trim((string) $validated['phone'])) : null,
             'password_hash' => Hash::make($validated['password']),
             'otp_hash' => Hash::make($otp),
             'expires_at' => $now->copy()->addMinutes(self::OTP_TTL_MINUTES)->toIso8601String(),
@@ -523,11 +545,11 @@ class CustomerAuthController extends Controller
      */
     public function handleGoogleCallback(Request $request): RedirectResponse
     {
-        $code = $request->input('code');
-        $state = $request->input('state');
-        $savedState = session('google_oauth_state');
+        $code = (string) $request->input('code', '');
+        $state = (string) $request->input('state', '');
+        $savedState = (string) session('google_oauth_state', '');
 
-        if (! $code || ($state && $savedState && $state !== $savedState)) {
+        if ($code === '' || $state === '' || $savedState === '' || ! hash_equals($savedState, $state)) {
             return redirect()->route('customer.login')
                 ->with('error', 'Google authentication was cancelled or could not be verified.');
         }
@@ -602,6 +624,7 @@ class CustomerAuthController extends Controller
             }
 
             Auth::guard('web')->login($user, true);
+            $request->session()->regenerate();
             $request->session()->forget(['guest_mode', 'guest_name']);
 
             // Sync with Customer Leads CRM
@@ -627,7 +650,7 @@ class CustomerAuthController extends Controller
         } catch (\Throwable $e) {
             Log::error('Google OAuth exception: '.$e->getMessage());
 
-            return redirect()->route('customer.login')->with('error', 'Google authentication error: '.$e->getMessage());
+            return redirect()->route('customer.login')->with('error', 'Unable to complete Google sign-in right now. Please try again.');
         }
     }
 

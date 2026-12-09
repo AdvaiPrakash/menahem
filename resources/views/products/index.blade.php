@@ -20,9 +20,79 @@
         selectedMaterials: [],
         maxPrice: {{ $priceRange['max'] ?? 2999 }},
         searchQuery: {{ json_encode(request('search', request('q', ''))) }},
+        searchLoading: false,
+        searchError: '',
+        serverMatchIds: null,
+        searchDebounceTimer: null,
+        searchAbortController: null,
+        lastSearchedTerm: '',
         quickFilter: 'all',
         showMoreCategories: false,
         mobileFilterOpen: false,
+
+        init() {
+            if (this.searchQuery && this.searchQuery.trim() !== '') {
+                this.triggerLiveSearch();
+            }
+        },
+
+        onSearchInput() {
+            clearTimeout(this.searchDebounceTimer);
+            const q = this.searchQuery.trim();
+            if (q === '') {
+                if (this.searchAbortController) {
+                    this.searchAbortController.abort();
+                }
+                this.serverMatchIds = null;
+                this.searchLoading = false;
+                this.searchError = '';
+                this.lastSearchedTerm = '';
+                return;
+            }
+            this.searchDebounceTimer = setTimeout(() => {
+                this.triggerLiveSearch();
+            }, 250);
+        },
+
+        async triggerLiveSearch() {
+            const q = this.searchQuery.trim();
+            if (q === '' || q === this.lastSearchedTerm) {
+                return;
+            }
+            if (this.searchAbortController) {
+                this.searchAbortController.abort();
+            }
+            this.searchAbortController = new AbortController();
+            this.searchLoading = true;
+            this.searchError = '';
+
+            try {
+                const params = new URLSearchParams({ q, limit: '24' });
+                if (this.selectedCategory && this.selectedCategory !== 'all') {
+                    params.set('category', this.selectedCategory);
+                }
+                const res = await fetch(`{{ route('products.search') }}?${params.toString()}`, {
+                    headers: { 'Accept': 'application/json' },
+                    signal: this.searchAbortController.signal,
+                });
+                if (!res.ok) throw new Error('Search failed');
+                const data = await res.json();
+                if (this.searchQuery.trim() === q && data && Array.isArray(data.products)) {
+                    this.lastSearchedTerm = q;
+                    this.serverMatchIds = data.products.map(p => Number(p.id));
+                }
+            } catch (err) {
+                if (err && err.name === 'AbortError') return;
+                this.searchError = 'Live search is temporarily unavailable; showing local matches.';
+            } finally {
+                this.searchLoading = false;
+            }
+        },
+
+        get visibleProductCount() {
+            const products = {{ json_encode($allProducts) }};
+            return products.filter(p => this.matches(p)).length;
+        },
 
         get activeFilterCount() {
             let count = 0;
@@ -50,6 +120,9 @@
             this.selectedMaterials = [];
             this.maxPrice = {{ $priceRange['max'] ?? 2999 }};
             this.searchQuery = '';
+            this.serverMatchIds = null;
+            this.lastSearchedTerm = '';
+            this.searchError = '';
             this.quickFilter = 'all';
         },
 
@@ -80,14 +153,24 @@
                 return false;
             }
 
-            // Search query check
+            // Search query check (client + backend matched IDs)
             if (this.searchQuery.trim() !== '') {
-                const q = this.searchQuery.toLowerCase();
-                const inName = product.name.toLowerCase().includes(q);
-                const inDesc = product.desc.toLowerCase().includes(q);
-                const inCat = product.category.toLowerCase().includes(q);
-                const inMat = product.material.toLowerCase().includes(q);
-                if (!inName && !inDesc && !inCat && !inMat) return false;
+                const q = this.searchQuery.trim().toLowerCase();
+                const haystack = [
+                    product.name,
+                    product.sku,
+                    product.barcode,
+                    product.desc,
+                    product.category,
+                    product.material,
+                    product.badge,
+                    Array.isArray(product.highlights) ? product.highlights.join(' ') : '',
+                    product.fabric_details ? JSON.stringify(product.fabric_details) : ''
+                ].filter(Boolean).join(' ').toLowerCase();
+
+                const matchesLocal = haystack.includes(q);
+                const matchesServer = Array.isArray(this.serverMatchIds) && this.serverMatchIds.includes(Number(product.id));
+                if (!matchesLocal && !matchesServer) return false;
             }
 
             return true;
@@ -175,14 +258,30 @@
                         <input
                             type="text"
                             x-model="searchQuery"
-                            placeholder="Search products..."
-                            class="w-full pl-9 pr-4 py-2 rounded-md bg-white border border-neutral-300 text-xs text-[#2B3326] placeholder-neutral-400 focus:outline-hidden focus:border-[#74826B] focus:ring-1 focus:ring-[#74826B] transition-colors"
+                            @input="onSearchInput()"
+                            placeholder="Search name, SKU, fabric, category..."
+                            aria-label="Search products"
+                            class="w-full pl-9 pr-8 py-2 rounded-md bg-white border border-neutral-300 text-xs text-[#2B3326] placeholder-neutral-400 focus:outline-hidden focus:border-[#74826B] focus:ring-1 focus:ring-[#74826B] transition-colors"
                         />
                         <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-neutral-400">
-                            <svg class="w-4 h-4" width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <svg x-show="!searchLoading" class="w-4 h-4" width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
                             </svg>
+                            <svg x-show="searchLoading" x-cloak class="w-4 h-4 animate-spin text-[#74826B]" fill="none" viewBox="0 0 24 24">
+                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+                            </svg>
                         </div>
+                        <button
+                            type="button"
+                            x-show="searchQuery.trim() !== ''"
+                            x-cloak
+                            @click="searchQuery = ''; onSearchInput();"
+                            aria-label="Clear search"
+                            class="absolute inset-y-0 right-0 flex items-center pr-2.5 text-neutral-400 hover:text-[#2B3326] cursor-pointer"
+                        >
+                            ✕
+                        </button>
                     </div>
                 </div>
 
@@ -412,7 +511,8 @@
 
                 <!-- Empty State -->
                 <div
-                    x-show="false"
+                    x-show="visibleProductCount === 0"
+                    x-cloak
                     id="empty-state-card"
                     class="rounded-xl bg-white p-10 sm:p-12 text-center border border-neutral-200 shadow-xs my-8"
                 >

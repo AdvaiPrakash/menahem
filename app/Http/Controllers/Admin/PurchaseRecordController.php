@@ -8,7 +8,9 @@ use App\Models\Product;
 use App\Models\Purchase;
 use App\Models\PurchasePayment;
 use App\Models\Vendor;
+use App\Rules\PhoneNumber;
 use App\Services\StockService;
+use App\Support\PhoneNumberNormalizer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -126,7 +128,7 @@ class PurchaseRecordController extends Controller
         $validated = $request->validate([
             'vendor_id' => ['nullable', 'integer', 'exists:vendors,id'],
             'supplier_name' => ['required', 'string', 'max:255'],
-            'supplier_phone' => ['required', 'string', 'max:30'],
+            'supplier_phone' => ['required', 'string', 'max:30', new PhoneNumber],
             'supplier_email' => ['nullable', 'email', 'max:255'],
             'vendor_gstin' => ['nullable', 'string', 'max:30'],
             'invoice_number' => ['nullable', 'string', 'max:100'],
@@ -149,6 +151,9 @@ class PurchaseRecordController extends Controller
             'items.*.quantity' => ['required', 'integer', 'min:1'],
             'items.*.unit_cost' => ['required', 'numeric', 'min:0'],
         ]);
+
+        $validated['supplier_phone'] = PhoneNumberNormalizer::normalize($validated['supplier_phone'])
+            ?? trim((string) $validated['supplier_phone']);
 
         $productIds = collect($validated['items'])->pluck('product_id')->unique()->values();
         $products = Product::whereIn('id', $productIds)->get()->keyBy('id');

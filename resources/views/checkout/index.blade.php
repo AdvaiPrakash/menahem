@@ -371,6 +371,9 @@
             },
 
             proceedToPayment() {
+                if (this.isProcessing) {
+                    return;
+                }
                 // Client validation
                 if (!this.items || this.items.length === 0) {
                     this.errorMessage = 'Your shopping bag is empty. Please add items before checking out.';
@@ -382,8 +385,27 @@
                     window.scrollTo({ top: 100, behavior: 'smooth' });
                     return;
                 }
+                if (window.MenahemValidation && !window.MenahemValidation.validateEmail(this.customerEmail)) {
+                    this.errorMessage = 'Please enter a valid email address.';
+                    window.scrollTo({ top: 100, behavior: 'smooth' });
+                    return;
+                }
+                if (window.MenahemValidation) {
+                    const phoneCheck = window.MenahemValidation.validatePhone(this.customerPhone, this.shippingCountry || 'India');
+                    if (!phoneCheck.valid) {
+                        this.errorMessage = phoneCheck.message;
+                        window.scrollTo({ top: 100, behavior: 'smooth' });
+                        return;
+                    }
+                    this.customerPhone = phoneCheck.normalized || this.customerPhone;
+                }
                 if (!this.shippingLine1.trim() || !this.shippingCity.trim() || !this.shippingPin.trim()) {
                     this.errorMessage = 'Please complete your shipping address details.';
+                    window.scrollTo({ top: 100, behavior: 'smooth' });
+                    return;
+                }
+                if (!this.billingSame && (!this.billingLine1.trim() || !this.billingCity.trim() || !this.billingState.trim() || !this.billingPin.trim())) {
+                    this.errorMessage = 'Please complete your billing address details.';
                     window.scrollTo({ top: 100, behavior: 'smooth' });
                     return;
                 }

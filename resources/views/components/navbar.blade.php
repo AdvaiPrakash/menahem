@@ -14,9 +14,55 @@
             wishlistCount: 0,
             searchOpen: false,
             searchQuery: '',
+            searchResults: [],
+            searchLoading: false,
+            searchFetched: false,
+            searchError: '',
+            searchTimer: null,
+            searchAbort: null,
+            lastSearchTerm: '',
             userMenuOpen: false,
             mobileMenuOpen: false,
             guestMode: false,
+            onNavbarSearchInput() {
+                clearTimeout(this.searchTimer);
+                const q = this.searchQuery.trim();
+                if (q.length < 1) {
+                    if (this.searchAbort) this.searchAbort.abort();
+                    this.searchResults = [];
+                    this.searchLoading = false;
+                    this.searchFetched = false;
+                    this.searchError = '';
+                    this.lastSearchTerm = '';
+                    return;
+                }
+                this.searchTimer = setTimeout(() => this.runNavbarSearch(q), 260);
+            },
+            async runNavbarSearch(q) {
+                if (!q || q === this.lastSearchTerm) return;
+                if (this.searchAbort) this.searchAbort.abort();
+                this.searchAbort = new AbortController();
+                this.searchLoading = true;
+                this.searchError = '';
+                try {
+                    const res = await fetch(`{{ route('products.search') }}?q=${encodeURIComponent(q)}&limit=8`, {
+                        headers: { 'Accept': 'application/json' },
+                        signal: this.searchAbort.signal
+                    });
+                    if (!res.ok) throw new Error('Search failed');
+                    const data = await res.json();
+                    if (this.searchQuery.trim() === q && data && Array.isArray(data.products)) {
+                        this.lastSearchTerm = q;
+                        this.searchResults = data.products;
+                        this.searchFetched = true;
+                    }
+                } catch (err) {
+                    if (err && err.name === 'AbortError') return;
+                    this.searchError = 'Unable to load live results right now.';
+                } finally {
+                    this.searchLoading = false;
+                }
+            },
             init() {
                 this.syncCartCount();
                 this.syncWishlistCount();
@@ -134,8 +180,10 @@
                     id="mobile-menu-btn"
                     type="button"
                     @click="mobileMenuOpen = !mobileMenuOpen"
+                    :aria-expanded="mobileMenuOpen.toString()"
+                    aria-controls="mobile-menu-drawer"
                     aria-label="Toggle navigation"
-                    class="p-1.5 -ml-1 text-white hover:text-[#B5C1A5] transition-colors cursor-pointer focus:outline-none"
+                    class="p-1.5 -ml-1 text-white hover:text-[#B5C1A5] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#B5C1A5] rounded-md"
                 >
                     <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path x-show="!mobileMenuOpen" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
@@ -457,7 +505,9 @@
                         <input type="text" 
                                name="search" 
                                x-model="searchQuery" 
+                               @input="onNavbarSearchInput()"
                                x-ref="navbarSearchInput"
+                               autocomplete="off"
                                placeholder="Search curtains, bedsheets, luxury towels, table decor, cushion covers..." 
                                class="w-full py-2.5 sm:py-3 pl-10 pr-4 rounded-xl bg-white/10 text-white placeholder-white/50 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#B5C1A5] focus:bg-white/15 border border-white/15 transition-all">
                         <svg class="w-4 h-4 text-white/50 absolute left-3.5 top-3 sm:top-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -477,6 +527,34 @@
                         </svg>
                     </button>
                 </form>
+                <!-- Live AJAX Search Results -->
+                <div x-show="searchQuery.trim() !== '' && (searchLoading || searchFetched || searchError)" x-cloak class="mt-3 bg-white rounded-xl border border-neutral-200 shadow-2xl overflow-hidden max-h-[55vh] overflow-y-auto z-50">
+                    <div x-show="searchLoading" class="px-4 py-3 text-xs text-[#5C6654] flex items-center gap-2">
+                        <svg class="w-4 h-4 animate-spin text-[#74826B]" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+                        </svg>
+                        <span>Searching products...</span>
+                    </div>
+                    <div x-show="!searchLoading && searchError" class="px-4 py-3 text-xs text-rose-600" x-text="searchError"></div>
+                    <div x-show="!searchLoading && !searchError && searchFetched && searchResults.length === 0" class="px-4 py-4 text-center text-xs text-[#5C6654]">
+                        No products found matching "<span class="font-semibold text-[#2B3326]" x-text="searchQuery"></span>".
+                    </div>
+                    <template x-for="item in searchResults" :key="item.id">
+                        <a :href="item.url" class="flex items-center gap-3 px-4 py-2.5 hover:bg-neutral-50 border-b border-neutral-100 last:border-b-0 transition-colors">
+                            <img :src="item.image || '{{ asset('images/logo.png') }}'" :alt="item.name" class="w-11 h-11 rounded-md object-cover bg-neutral-100 shrink-0" />
+                            <div class="min-w-0 flex-1">
+                                <p class="text-xs font-bold text-[#2B3326] truncate" x-text="item.name"></p>
+                                <p class="text-[11px] text-[#5C6654] truncate" x-text="item.category + (item.sku ? ' · ' + item.sku : '')"></p>
+                            </div>
+                            <div class="text-right shrink-0">
+                                <p class="text-xs font-bold text-[#2B3326]" x-text="item.price"></p>
+                                <span class="text-[10px] font-semibold text-[#74826B]" x-text="item.in_stock ? 'In Stock' : 'Out of Stock'"></span>
+                            </div>
+                        </a>
+                    </template>
+                </div>
+
                 <!-- Quick Category Search Suggestions -->
                 <div class="flex items-center gap-2 mt-2.5 pt-2 border-t border-white/10 text-xs text-white/70 overflow-x-auto no-scrollbar">
                     <span class="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-white/40 shrink-0">Popular:</span>
@@ -499,19 +577,39 @@
             x-transition:leave="transition ease-in duration-150"
             x-transition:leave-start="opacity-100 translate-y-0"
             x-transition:leave-end="opacity-0 -translate-y-2"
+            @click.outside="if (mobileMenuOpen && !$event.target.closest('#mobile-menu-btn')) { mobileMenuOpen = false; }"
+            @keydown.escape.window="if (mobileMenuOpen) { mobileMenuOpen = false; $nextTick(() => document.getElementById('mobile-menu-btn')?.focus()); }"
             x-cloak
-            class="lg:hidden mt-3 pt-3 border-t border-[#2C3424] pb-3"
+            class="lg:hidden mt-3 pt-3 border-t border-[#2C3424] pb-3 max-h-[calc(100vh-4.5rem)] overflow-y-auto"
         >
             <div class="flex flex-col gap-2">
                 <!-- Mobile Search Input -->
                 <form action="{{ route('products.index') }}" method="GET" class="relative mb-2">
                     <input type="text" 
                            name="search" 
+                           x-model="searchQuery"
+                           @input="onNavbarSearchInput()"
+                           autocomplete="off"
                            placeholder="Search all products..." 
                            class="w-full py-2.5 pl-9 pr-3 rounded-lg bg-white/10 text-white placeholder-white/50 text-xs border border-white/15 focus:outline-none focus:ring-2 focus:ring-[#B5C1A5]">
                     <svg class="w-4 h-4 text-white/50 absolute left-3 top-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
                     </svg>
+                    <div x-show="searchQuery.trim() !== '' && (searchLoading || searchFetched || searchError)" x-cloak class="mt-2 bg-white rounded-lg border border-neutral-200 shadow-xl overflow-hidden max-h-60 overflow-y-auto z-50">
+                        <div x-show="searchLoading" class="px-3 py-2.5 text-xs text-[#5C6654]">Searching...</div>
+                        <div x-show="!searchLoading && searchError" class="px-3 py-2.5 text-xs text-rose-600" x-text="searchError"></div>
+                        <div x-show="!searchLoading && !searchError && searchFetched && searchResults.length === 0" class="px-3 py-3 text-center text-xs text-[#5C6654]">No products found.</div>
+                        <template x-for="item in searchResults" :key="'mob-'+item.id">
+                            <a :href="item.url" @click="mobileMenuOpen = false" class="flex items-center gap-2.5 px-3 py-2 hover:bg-neutral-50 border-b border-neutral-100 last:border-b-0">
+                                <img :src="item.image || '{{ asset('images/logo.png') }}'" :alt="item.name" class="w-9 h-9 rounded object-cover bg-neutral-100 shrink-0" />
+                                <div class="min-w-0 flex-1">
+                                    <p class="text-xs font-bold text-[#2B3326] truncate" x-text="item.name"></p>
+                                    <p class="text-[10px] text-[#5C6654] truncate" x-text="item.category"></p>
+                                </div>
+                                <span class="text-xs font-bold text-[#2B3326] shrink-0" x-text="item.price"></span>
+                            </a>
+                        </template>
+                    </div>
                 </form>
 
                 <!-- Navigation Links -->

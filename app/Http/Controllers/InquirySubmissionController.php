@@ -3,8 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\Inquiry;
+use App\Rules\PhoneNumber;
 use App\Services\CustomerLeadService;
 use App\Services\InquiryReplyService;
+use App\Support\PhoneNumberNormalizer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -23,22 +25,32 @@ class InquirySubmissionController extends Controller
     {
         $validated = $request->validate([
             'name' => ['nullable', 'string', 'max:255'],
-            'email' => ['nullable', 'email', 'max:255'],
-            'phone' => ['nullable', 'string', 'max:50'],
+            'email' => ['required_without:phone', 'nullable', 'email', 'max:255'],
+            'phone' => ['required_without:email', 'nullable', 'string', 'max:30', new PhoneNumber],
             'type' => ['nullable', 'string', 'max:50'],
             'subject' => ['nullable', 'string', 'max:255'],
             'product_name' => ['nullable', 'string', 'max:255'],
             'message' => ['nullable', 'string', 'max:2000'],
-            'details' => ['nullable', 'array'],
+            'details' => ['nullable', 'array', 'max:20'],
+            'details.*' => ['nullable', 'string', 'max:500'],
+        ], [
+            'email.required_without' => 'Please provide an email address or a valid mobile number.',
+            'phone.required_without' => 'Please provide a valid mobile number or an email address.',
         ]);
 
+        $normalizedPhone = ! empty($validated['phone'])
+            ? (PhoneNumberNormalizer::normalize($validated['phone']) ?? trim((string) $validated['phone']))
+            : null;
+
         // Name fallback for newsletter/quick subscribes
-        $name = $validated['name'] ?? ($validated['email'] ? explode('@', $validated['email'])[0] : 'Website Visitor');
+        $name = ! empty(trim((string) ($validated['name'] ?? '')))
+            ? trim((string) $validated['name'])
+            : (! empty($validated['email']) ? explode('@', $validated['email'])[0] : 'Website Visitor');
 
         $inquiry = Inquiry::create([
             'name' => $name,
-            'email' => $validated['email'] ?? null,
-            'phone' => $validated['phone'] ?? null,
+            'email' => ! empty($validated['email']) ? strtolower(trim((string) $validated['email'])) : null,
+            'phone' => $normalizedPhone,
             'type' => $validated['type'] ?? 'general',
             'subject' => $validated['subject'] ?? null,
             'product_name' => $validated['product_name'] ?? null,

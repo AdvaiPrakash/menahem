@@ -42,8 +42,24 @@
                             if (this.loading || this.submitted) {
                                 return;
                             }
-                            this.loading = true;
                             this.errorMsg = '';
+                            if (!this.email.trim() && !this.phone.trim()) {
+                                this.errorMsg = 'Please enter your email address or mobile number.';
+                                return;
+                            }
+                            if (this.email.trim() && window.MenahemValidation && !window.MenahemValidation.validateEmail(this.email)) {
+                                this.errorMsg = 'Please enter a valid email address.';
+                                return;
+                            }
+                            if (this.phone.trim() && window.MenahemValidation) {
+                                const phoneCheck = window.MenahemValidation.validatePhone(this.phone, 'India');
+                                if (!phoneCheck.valid) {
+                                    this.errorMsg = phoneCheck.message;
+                                    return;
+                                }
+                                this.phone = phoneCheck.normalized || this.phone;
+                            }
+                            this.loading = true;
                             try {
                                 const res = await fetch('{{ route('inquiries.store') }}', {
                                     method: 'POST',

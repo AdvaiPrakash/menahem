@@ -7,12 +7,12 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\StockMovement;
 use App\Services\StockService;
+use App\Support\SafeImageUploader;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -126,9 +126,9 @@ class ProductController extends Controller
             'badge' => ['nullable', 'string', 'max:50'],
             'desc' => ['nullable', 'string'],
             'image' => ['nullable', 'string', 'max:500'],
-            'image_file' => ['nullable', 'image', 'mimes:jpeg,jpg,png,webp,gif', 'max:5120'],
+            'image_file' => ['nullable', 'image', 'mimes:jpeg,jpg,png,webp,gif', 'mimetypes:image/jpeg,image/png,image/webp,image/gif', 'max:5120'],
             'gallery_files' => ['nullable', 'array', 'max:5'],
-            'gallery_files.*' => ['image', 'mimes:jpeg,jpg,png,webp,gif', 'max:5120'],
+            'gallery_files.*' => ['image', 'mimes:jpeg,jpg,png,webp,gif', 'mimetypes:image/jpeg,image/png,image/webp,image/gif', 'max:5120'],
             'highlights' => ['nullable', 'array'],
             'highlights.*' => ['nullable', 'string', 'max:255'],
             'fabric_summary' => ['nullable', 'string', 'max:2000'],
@@ -165,7 +165,7 @@ class ProductController extends Controller
         }
 
         // Handle primary & gallery image uploads (keep null if none provided so incomplete status is accurate)
-        $imagePath = ! empty($validated['image']) ? trim((string) $validated['image']) : null;
+        $imagePath = SafeImageUploader::sanitizeImageUrl($validated['image'] ?? null);
         if ($request->hasFile('image_file')) {
             $imagePath = $this->storeUploadedImage($request->file('image_file'), $validated['name']);
         }
@@ -308,11 +308,11 @@ class ProductController extends Controller
             'badge' => ['nullable', 'string', 'max:50'],
             'desc' => ['nullable', 'string'],
             'image' => ['nullable', 'string', 'max:500'],
-            'image_file' => ['nullable', 'image', 'mimes:jpeg,jpg,png,webp,gif', 'max:5120'],
+            'image_file' => ['nullable', 'image', 'mimes:jpeg,jpg,png,webp,gif', 'mimetypes:image/jpeg,image/png,image/webp,image/gif', 'max:5120'],
             'gallery_files' => ['nullable', 'array', 'max:5'],
-            'gallery_files.*' => ['image', 'mimes:jpeg,jpg,png,webp,gif', 'max:5120'],
+            'gallery_files.*' => ['image', 'mimes:jpeg,jpg,png,webp,gif', 'mimetypes:image/jpeg,image/png,image/webp,image/gif', 'max:5120'],
             'replace_gallery_files' => ['nullable', 'array'],
-            'replace_gallery_files.*' => ['nullable', 'image', 'mimes:jpeg,jpg,png,webp,gif', 'max:5120'],
+            'replace_gallery_files.*' => ['nullable', 'image', 'mimes:jpeg,jpg,png,webp,gif', 'mimetypes:image/jpeg,image/png,image/webp,image/gif', 'max:5120'],
             'remove_gallery' => ['nullable', 'array'],
             'remove_gallery.*' => ['string'],
             'gallery_order' => ['nullable', 'array'],
@@ -386,7 +386,7 @@ class ProductController extends Controller
             if ($selectedPrimary) {
                 $imagePath = $selectedPrimary;
             } elseif (! empty($validated['image']) && $validated['image'] !== $product->image) {
-                $imagePath = $validated['image'];
+                $imagePath = SafeImageUploader::sanitizeImageUrl($validated['image']);
                 if (! in_array($imagePath, $gallery, true)) {
                     array_unshift($gallery, $imagePath);
                 }
@@ -562,14 +562,7 @@ class ProductController extends Controller
             abort(422, 'Uploaded image file is invalid or failed to upload.');
         }
 
-        $uploadDir = public_path('images/uploads');
-        File::ensureDirectoryExists($uploadDir);
-
-        $ext = strtolower($file->getClientOriginalExtension() ?: 'webp');
-        $filename = time().'_'.Str::random(6).'_'.Str::slug($productName).'.'.$ext;
-        $file->move($uploadDir, $filename);
-
-        return '/images/uploads/'.$filename;
+        return SafeImageUploader::storeToPublicUploads($file, $productName);
     }
 
     /**

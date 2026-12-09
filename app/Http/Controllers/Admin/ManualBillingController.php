@@ -9,11 +9,13 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\Setting;
+use App\Rules\PhoneNumber;
 use App\Services\CustomerLeadService;
 use App\Services\InvoiceService;
 use App\Services\PincodeService;
 use App\Services\StockService;
 use App\Services\TaxCalculationService;
+use App\Support\PhoneNumberNormalizer;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -86,11 +88,13 @@ class ManualBillingController extends Controller
         $u = auth()->user();
         abort_unless($u && ($u->canEditContent() || $u->isAccounts() || $u->isSales()), 403);
 
+        $shippingCountry = trim((string) $request->input('shipping_country', 'India'));
+
         $validated = $request->validate([
             'billing_mode' => ['nullable', 'string', 'in:manual_order,walk_in'],
             'customer_name' => ['required', 'string', 'max:255'],
             'customer_email' => ['required_if:billing_mode,manual_order', 'nullable', 'email', 'max:255'],
-            'customer_phone' => ['required', 'string', 'max:30'],
+            'customer_phone' => ['required', 'string', 'max:30', new PhoneNumber($shippingCountry)],
             'shipping_address_line1' => ['nullable', 'string', 'max:255'],
             'shipping_location' => ['nullable', 'string', 'max:255'],
             'shipping_city' => ['nullable', 'string', 'max:100'],
@@ -112,6 +116,9 @@ class ManualBillingController extends Controller
             'items.*.unit_price' => ['nullable', 'numeric', 'min:0'],
             'items.*.custom_size' => ['nullable', 'string', 'max:100'],
         ]);
+
+        $validated['customer_phone'] = PhoneNumberNormalizer::normalize($validated['customer_phone'], $shippingCountry)
+            ?? trim((string) $validated['customer_phone']);
 
         $productIds = collect($validated['items'])->pluck('product_id')->unique()->values();
         $productsQuery = Product::whereIn('id', $productIds);

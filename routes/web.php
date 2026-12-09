@@ -45,8 +45,9 @@ Route::get('/', [LandingPageController::class, 'index'])->name('home');
 Route::get('/categories', [CategoryController::class, 'index'])->name('categories.index');
 Route::get('/categories/{path}', [CategoryController::class, 'show'])->where('path', '.*')->name('categories.show');
 Route::get('/products', [ProductController::class, 'index'])->name('products.index');
+Route::get('/products/search', [ProductController::class, 'search'])->middleware('throttle:60,1')->name('products.search');
 Route::get('/products/{id}', [ProductController::class, 'show'])->name('products.show');
-Route::post('/inquiries', [InquirySubmissionController::class, 'store'])->name('inquiries.store');
+Route::post('/inquiries', [InquirySubmissionController::class, 'store'])->middleware('throttle:15,1')->name('inquiries.store');
 
 /*
 |--------------------------------------------------------------------------
@@ -73,9 +74,9 @@ Route::get('/wishlist/status', [WishlistController::class, 'status'])->name('wis
 
 Route::get('/checkout', [CheckoutController::class, 'index'])->name('checkout.index');
 Route::get('/checkout/pincode-lookup', [CheckoutController::class, 'lookupPincode'])->middleware('throttle:60,1')->name('checkout.pincode-lookup');
-Route::post('/checkout/validate-coupon', [CheckoutController::class, 'validateCoupon'])->name('checkout.validate-coupon');
+Route::post('/checkout/validate-coupon', [CheckoutController::class, 'validateCoupon'])->middleware('throttle:30,1')->name('checkout.validate-coupon');
 Route::post('/checkout/calculate', [CheckoutController::class, 'calculateTotals'])->name('checkout.calculate');
-Route::post('/checkout/create-order', [CheckoutController::class, 'createOrder'])->name('checkout.create-order');
+Route::post('/checkout/create-order', [CheckoutController::class, 'createOrder'])->middleware('throttle:20,1')->name('checkout.create-order');
 Route::post('/checkout/verify-payment', [CheckoutController::class, 'verifyPayment'])->name('checkout.verify-payment');
 Route::post('/checkout/payment-failed', [CheckoutController::class, 'recordPaymentFailure'])->name('checkout.payment-failed');
 Route::get('/orders/{orderNumber}/confirmation', [CheckoutController::class, 'confirmation'])->name('checkout.confirmation');
@@ -98,12 +99,12 @@ Route::post('/guest/end', [CustomerAuthController::class, 'endGuestSession'])->n
 
 Route::middleware('guest')->group(function () {
     Route::get('/customer/login', [CustomerAuthController::class, 'showLoginForm'])->name('customer.login');
-    Route::post('/customer/login', [CustomerAuthController::class, 'login'])->name('customer.login.submit');
+    Route::post('/customer/login', [CustomerAuthController::class, 'login'])->middleware('throttle:15,1')->name('customer.login.submit');
     Route::get('/customer/register', [CustomerAuthController::class, 'showRegisterForm'])->name('customer.register');
-    Route::post('/customer/register', [CustomerAuthController::class, 'register'])->name('customer.register.submit');
+    Route::post('/customer/register', [CustomerAuthController::class, 'register'])->middleware('throttle:10,1')->name('customer.register.submit');
     Route::get('/customer/register/verify', [CustomerAuthController::class, 'showOtpVerificationForm'])->name('customer.register.verify');
-    Route::post('/customer/register/verify', [CustomerAuthController::class, 'verifyRegistrationOtp'])->name('customer.register.verify.submit');
-    Route::post('/customer/register/resend-otp', [CustomerAuthController::class, 'resendRegistrationOtp'])->name('customer.register.resend');
+    Route::post('/customer/register/verify', [CustomerAuthController::class, 'verifyRegistrationOtp'])->middleware('throttle:15,1')->name('customer.register.verify.submit');
+    Route::post('/customer/register/resend-otp', [CustomerAuthController::class, 'resendRegistrationOtp'])->middleware('throttle:5,1')->name('customer.register.resend');
     Route::get('/auth/google', [CustomerAuthController::class, 'redirectToGoogle'])->name('auth.google');
     Route::get('/auth/google/callback', [CustomerAuthController::class, 'handleGoogleCallback'])->name('auth.google.callback');
 });

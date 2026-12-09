@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\ClearanceItem;
 use App\Models\Product;
 use App\Services\CategoryService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
@@ -41,6 +42,8 @@ class ProductController extends Controller
                         return [
                             'id' => $p->id,
                             'name' => $p->name,
+                            'sku' => $p->sku,
+                            'barcode' => $p->barcode ?? null,
                             'category' => $p->category,
                             'category_slug' => $p->category_slug,
                             'category_slugs' => $p->category_slugs ?: [$p->category_slug],
@@ -52,6 +55,8 @@ class ProductController extends Controller
                             'reviews' => (int) $p->reviews,
                             'badge' => $p->badge,
                             'desc' => $p->desc,
+                            'highlights' => is_array($p->highlights) ? $p->highlights : [],
+                            'fabric_details' => is_array($p->fabric_details) ? $p->fabric_details : [],
                             'image' => $p->image,
                         ];
                     })
@@ -100,6 +105,142 @@ class ProductController extends Controller
             'parentBackUrl' => $parentBackUrl,
             'parentBackName' => $parentBackName,
             'targetCategorySlugs' => $targetCategorySlugs,
+        ]);
+    }
+
+    /**
+     * Real-time JSON product search endpoint for navbar and collections page.
+     */
+    public function search(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'q' => ['nullable', 'string', 'max:120'],
+            'category' => ['nullable', 'string', 'max:100'],
+            'limit' => ['nullable', 'integer', 'min:1', 'max:24'],
+        ]);
+
+        $rawQuery = trim((string) ($validated['q'] ?? ''));
+        $categorySlug = trim((string) ($validated['category'] ?? ''));
+        $limit = (int) ($validated['limit'] ?? 12);
+
+        if ($rawQuery === '' && ($categorySlug === '' || $categorySlug === 'all')) {
+            return response()->json([
+                'success' => true,
+                'query' => '',
+                'count' => 0,
+                'products' => [],
+            ]);
+        }
+
+        $escaped = addcslashes(mb_strtolower($rawQuery), '%_\\');
+        $like = "%{$escaped}%";
+        $hasBarcode = Schema::hasColumn('products', 'barcode');
+        $hasIsActive = Schema::hasColumn('products', 'is_active');
+
+        $query = Product::query()
+            ->select([
+                'id',
+                'category_id',
+                'name',
+                'slug',
+                'sku',
+                'category',
+                'category_slug',
+                'category_slugs',
+                'material',
+                'price',
+                'numeric_price',
+                'original_price',
+                'badge',
+                'desc',
+                'image',
+                'in_stock',
+                'stock_quantity',
+                'sort_order',
+            ])
+            ->where('in_stock', true);
+
+        if ($hasIsActive) {
+            $query->where('is_active', true);
+        }
+
+        if (ClearanceItem::tableExists()) {
+            $query->with('clearanceItem');
+        }
+
+        $query->with('categoryItem:id,name,slug');
+
+        if ($categorySlug !== '' && $categorySlug !== 'all') {
+            $resolved = CategoryService::findBySlug($categorySlug);
+            $slugs = $resolved
+                ? array_values(array_unique(array_merge(CategoryService::getAllLeafSlugs($resolved['node']), [$categorySlug])))
+                : [$categorySlug];
+
+            $query->where(function ($catQuery) use ($slugs): void {
+                $catQuery->whereIn('category_slug', $slugs);
+                foreach ($slugs as $slug) {
+                    $catQuery->orWhereJsonContains('category_slugs', $slug);
+                }
+            });
+        }
+
+        if ($rawQuery !== '') {
+            $query->where(function ($sub) use ($like, $hasBarcode): void {
+                $sub->whereRaw('LOWER(products.name) LIKE ?', [$like])
+                    ->orWhereRaw("LOWER(COALESCE(products.sku, '')) LIKE ?", [$like])
+                    ->orWhereRaw("LOWER(COALESCE(products.slug, '')) LIKE ?", [$like])
+                    ->orWhereRaw("LOWER(COALESCE(products.category, '')) LIKE ?", [$like])
+                    ->orWhereRaw("LOWER(COALESCE(products.category_slug, '')) LIKE ?", [$like])
+                    ->orWhereRaw("LOWER(COALESCE(products.material, '')) LIKE ?", [$like])
+                    ->orWhereRaw("LOWER(COALESCE(products.badge, '')) LIKE ?", [$like])
+                    ->orWhereRaw("LOWER(COALESCE(products.desc, '')) LIKE ?", [$like])
+                    ->orWhereRaw("LOWER(COALESCE(products.highlights, '')) LIKE ?", [$like])
+                    ->orWhereRaw("LOWER(COALESCE(products.fabric_details, '')) LIKE ?", [$like])
+                    ->orWhereRaw("LOWER(COALESCE(products.wash_care, '')) LIKE ?", [$like])
+                    ->orWhereHas('categoryItem', function ($cat) use ($like): void {
+                        $cat->whereRaw('LOWER(name) LIKE ?', [$like])
+                            ->orWhereRaw('LOWER(slug) LIKE ?', [$like]);
+                    });
+
+                if ($hasBarcode) {
+                    $sub->orWhereRaw("LOWER(COALESCE(products.barcode, '')) LIKE ?", [$like]);
+                }
+            });
+        }
+
+        $products = $query
+            ->orderBy('sort_order', 'asc')
+            ->orderBy('id', 'desc')
+            ->limit($limit)
+            ->get()
+            ->filter(static function (Product $p): bool {
+                $c = $p->clearanceItem;
+
+                return ! ($c && $c->is_active && ! $c->show_in_all_products);
+            })
+            ->map(static fn (Product $p): array => [
+                'id' => $p->id,
+                'name' => $p->name,
+                'sku' => $p->sku,
+                'category' => $p->category,
+                'category_slug' => $p->category_slug,
+                'material' => $p->material,
+                'price' => $p->effectiveFormattedPrice(),
+                'numeric_price' => $p->effectivePrice(),
+                'original_price' => $p->effectiveOriginalPrice(),
+                'badge' => $p->badge,
+                'image' => $p->image ? (str_starts_with($p->image, 'http') || str_starts_with($p->image, '/') ? $p->image : asset($p->image)) : null,
+                'in_stock' => (bool) $p->in_stock,
+                'stock_quantity' => (int) $p->stock_quantity,
+                'url' => route('products.show', ['id' => $p->id]),
+            ])
+            ->values();
+
+        return response()->json([
+            'success' => true,
+            'query' => $rawQuery,
+            'count' => $products->count(),
+            'products' => $products,
         ]);
     }
 

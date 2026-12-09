@@ -8,6 +8,7 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\Setting;
+use App\Rules\PhoneNumber;
 use App\Services\CouponService;
 use App\Services\OrderEmailService;
 use App\Services\OrderPaymentCompletionService;
@@ -17,6 +18,7 @@ use App\Services\ShippingCalculationService;
 use App\Services\StockService;
 use App\Services\TaxCalculationService;
 use App\Support\Countries;
+use App\Support\PhoneNumberNormalizer;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -101,6 +103,10 @@ class CheckoutController extends Controller
      */
     public function calculateTotals(Request $request): JsonResponse
     {
+        $request->validate([
+            'items' => ['nullable', 'array'],
+        ]);
+
         $items = $request->input('items', []);
         $couponCode = $request->input('coupon_code');
         $customerState = (string) ($request->input('shipping_state') ?: $request->input('state', 'Maharashtra'));
@@ -207,7 +213,7 @@ class CheckoutController extends Controller
 
             'customer_name' => ['required', 'string', 'max:255'],
             'customer_email' => ['required', 'email', 'max:255'],
-            'customer_phone' => ['required', 'string', 'max:30'],
+            'customer_phone' => ['required', 'string', 'max:30', new PhoneNumber($requestedCountry)],
             'customer_type' => ['nullable', 'string', 'in:guest,registered,google'],
 
             'shipping_address_line1' => ['required', 'string', 'max:255'],
@@ -220,11 +226,11 @@ class CheckoutController extends Controller
                 : ['required', 'string', 'regex:/^[A-Za-z0-9\s\-]{2,14}$/'],
 
             'billing_same_as_shipping' => ['boolean'],
-            'billing_address_line1' => ['nullable', 'string', 'max:255'],
+            'billing_address_line1' => ['required_if:billing_same_as_shipping,false', 'required_if:billing_same_as_shipping,0', 'nullable', 'string', 'max:255'],
             'billing_address_line2' => ['nullable', 'string', 'max:255'],
-            'billing_city' => ['nullable', 'string', 'max:100'],
-            'billing_state' => ['nullable', 'string', 'max:100'],
-            'billing_pin_code' => ['nullable', 'string', 'max:20'],
+            'billing_city' => ['required_if:billing_same_as_shipping,false', 'required_if:billing_same_as_shipping,0', 'nullable', 'string', 'max:100'],
+            'billing_state' => ['required_if:billing_same_as_shipping,false', 'required_if:billing_same_as_shipping,0', 'nullable', 'string', 'max:100'],
+            'billing_pin_code' => ['required_if:billing_same_as_shipping,false', 'required_if:billing_same_as_shipping,0', 'nullable', 'string', 'max:20'],
 
             'coupon_code' => ['nullable', 'string'],
             'idempotency_key' => ['nullable', 'string', 'max:100'],
@@ -349,10 +355,11 @@ class CheckoutController extends Controller
 
         // Build a deterministic fingerprint for this checkout attempt to prevent duplicate pending orders
         $normalizedEmail = strtolower(trim($validated['customer_email']));
+        $validated['customer_phone'] = PhoneNumberNormalizer::normalize($validated['customer_phone'], $requestedCountry) ?? trim($validated['customer_phone']);
         $fingerprintPayload = [
             'user_id' => $user?->id,
             'email' => $normalizedEmail,
-            'phone' => trim($validated['customer_phone']),
+            'phone' => $validated['customer_phone'],
             'pin' => $validated['shipping_pin_code'],
             'coupon' => $coupon?->code,
             'grand_total' => $calc['grand_total'],

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Category;
+use App\Support\SafeImageUploader;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -116,11 +117,13 @@ class CategoryController extends Controller
      */
     public function store(Request $request): RedirectResponse
     {
+        abort_unless(auth()->user()?->canEditContent(), 403);
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'slug' => ['nullable', 'string', 'max:255'],
             'parent_id' => ['nullable', 'exists:categories,id'],
-            'image_file' => ['nullable', 'image', 'max:5120'], // 5MB image upload
+            'image_file' => ['nullable', 'image', 'mimes:jpeg,jpg,png,webp,gif', 'mimetypes:image/jpeg,image/png,image/webp,image/gif', 'max:5120'], // 5MB image upload
             'image_url' => ['nullable', 'string', 'max:500'],
             'description' => ['nullable', 'string'],
             'badge' => ['nullable', 'string', 'max:50'],
@@ -142,12 +145,9 @@ class CategoryController extends Controller
         $path = $parent ? "{$parent->path}/{$slug}" : $slug;
 
         // Image upload handling
-        $imagePath = $validated['image_url'] ?? null;
+        $imagePath = SafeImageUploader::sanitizeImageUrl($validated['image_url'] ?? null);
         if ($request->hasFile('image_file')) {
-            $file = $request->file('image_file');
-            $filename = time().'_'.Str::slug(pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME)).'.'.$file->getClientOriginalExtension();
-            $file->move(public_path('images/uploads'), $filename);
-            $imagePath = '/images/uploads/'.$filename;
+            $imagePath = SafeImageUploader::storeToPublicUploads($request->file('image_file'), $validated['name']);
         }
 
         $category = Category::create([
@@ -191,11 +191,13 @@ class CategoryController extends Controller
      */
     public function update(Request $request, Category $category): RedirectResponse
     {
+        abort_unless(auth()->user()?->canEditContent(), 403);
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'slug' => ['nullable', 'string', 'max:255'],
             'parent_id' => ['nullable', 'exists:categories,id', 'not_in:'.$category->id],
-            'image_file' => ['nullable', 'image', 'max:5120'],
+            'image_file' => ['nullable', 'image', 'mimes:jpeg,jpg,png,webp,gif', 'mimetypes:image/jpeg,image/png,image/webp,image/gif', 'max:5120'],
             'image_url' => ['nullable', 'string', 'max:500'],
             'remove_image' => ['nullable', 'boolean'],
             'description' => ['nullable', 'string'],
@@ -230,12 +232,9 @@ class CategoryController extends Controller
         if ($request->boolean('remove_image')) {
             $imagePath = null;
         } elseif ($request->hasFile('image_file')) {
-            $file = $request->file('image_file');
-            $filename = time().'_'.Str::slug(pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME)).'.'.$file->getClientOriginalExtension();
-            $file->move(public_path('images/uploads'), $filename);
-            $imagePath = '/images/uploads/'.$filename;
+            $imagePath = SafeImageUploader::storeToPublicUploads($request->file('image_file'), $validated['name']);
         } elseif (! empty($validated['image_url'])) {
-            $imagePath = $validated['image_url'];
+            $imagePath = SafeImageUploader::sanitizeImageUrl($validated['image_url']);
         }
 
         $category->update([
