@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\AdminMiddleware;
+use App\Http\Middleware\CheckWebsiteMaintenanceMode;
 use App\Http\Middleware\TrackWebsiteVisitor;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -18,6 +19,9 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->validateCsrfTokens(except: [
             'api/webhooks/razorpay',
             'webhooks/razorpay',
+        ]);
+        $middleware->web(prepend: [
+            CheckWebsiteMaintenanceMode::class,
         ]);
         $middleware->web(append: [
             TrackWebsiteVisitor::class,

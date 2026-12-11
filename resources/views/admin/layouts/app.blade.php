@@ -277,6 +277,29 @@
                         <span>Users</span>
                     </a>
                 </div>
+
+                @php
+                    try {
+                        $isSiteInMaintenance = in_array(\App\Models\Setting::get('maintenance_mode', '0'), ['1', 1, true, 'true', 'on'], true);
+                    } catch (\Throwable) {
+                        $isSiteInMaintenance = false;
+                    }
+                @endphp
+                <div class="pt-3 mt-3 border-t border-neutral-200">
+                    <p class="px-3 text-[10px] font-bold tracking-wider text-neutral-400 uppercase mb-1">Website Management</p>
+                    <a href="{{ route('admin.website.maintenance') }}"
+                       class="flex items-center justify-between px-3 py-2 text-xs transition-colors border-l-2 {{ request()->routeIs('admin.website.maintenance*') ? 'bg-neutral-100 text-neutral-900 font-bold border-neutral-900' : 'text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900 border-transparent font-medium' }}">
+                        <div class="flex items-center gap-3">
+                            <svg class="w-4 h-4 opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                            <span>Maintenance Mode</span>
+                        </div>
+                        @if($isSiteInMaintenance)
+                            <span class="px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider bg-amber-500 text-neutral-900">ON</span>
+                        @else
+                            <span class="px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-200">LIVE</span>
+                        @endif
+                    </a>
+                </div>
                 @endif
             </nav>
 

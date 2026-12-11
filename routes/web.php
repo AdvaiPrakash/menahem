@@ -21,6 +21,7 @@ use App\Http\Controllers\Admin\PurchaseRecordController as AdminPurchaseRecordCo
 use App\Http\Controllers\Admin\ShippingSettingController as AdminShippingSettingController;
 use App\Http\Controllers\Admin\StockController as AdminStockController;
 use App\Http\Controllers\Admin\UserController as AdminUserController;
+use App\Http\Controllers\Admin\WebsiteManagementController as AdminWebsiteManagementController;
 use App\Http\Controllers\Auth\CustomerAuthController;
 use App\Http\Controllers\CartController;
 use App\Http\Controllers\CategoryController;
@@ -251,6 +252,11 @@ Route::prefix('admin')->name('admin.')->middleware(['web', 'admin'])->group(func
         Route::get('/customers', [AdminCustomerUserController::class, 'index'])->name('customers.index');
         Route::get('/customers/{user}', [AdminCustomerUserController::class, 'show'])->name('customers.show');
         Route::put('/customers/{user}/password', [AdminCustomerUserController::class, 'updatePassword'])->name('customers.password');
+
+        // Website Management
+        Route::get('/website/maintenance', [AdminWebsiteManagementController::class, 'maintenance'])->name('website.maintenance');
+        Route::post('/website/maintenance', [AdminWebsiteManagementController::class, 'updateMaintenance'])->name('website.maintenance.update');
+        Route::get('/website/maintenance/preview', [AdminWebsiteManagementController::class, 'previewMaintenance'])->name('website.maintenance.preview');
     });
 });
 
